@@ -1,14 +1,14 @@
 import { useEffect, useRef, useState } from 'react'
-import { blocked, call, knownExits, ruleName, type ApiError, type AppRef, type Exit, type Known, type Masir, type Rule } from './api'
+import { blocked, call, knownExits, ruleName, type ApiError, type AppRef, type Exit, type Known, type Masir, type Rule, type Subscription } from './api'
 import { ExitForm } from './ExitForm'
-import { RemoveExit } from './Exits'
+import { RemoveExit, RemoveSub, SubForm } from './Exits'
 import { num, t } from './i18n'
 import { Menu, placeOf, type Actions, type Filter, type Item, type MenuState } from './Menu'
 import { Packs } from './Packs'
 import { catches, has, join, place, send, store, type Seen, type Target } from './quick'
 import { RuleForm } from './Rules'
 
-type Form = { kind: 'rule'; rule?: Rule; preset?: Partial<Rule>; seen?: Seen } | { kind: 'exit'; exit?: Exit } | { kind: 'remove'; exit: Exit } | { kind: 'packs' }
+type Form = { kind: 'rule'; rule?: Rule; preset?: Partial<Rule>; seen?: Seen } | { kind: 'exit'; exit?: Exit } | { kind: 'remove'; exit: Exit } | { kind: 'packs' } | { kind: 'sub' | 'removeSub'; sub: Subscription }
 type Note = { text: string; error?: boolean; undo?: Rule[] }
 
 const bare = (host: string) => host.replace(/^www\./, '')
@@ -39,11 +39,13 @@ export function useActionLayer(masir: Masir, page: string, see: (filter: Filter)
   const covers = (rule: Rule) => masir.lists.filter((l) => rule.lists?.includes(l.id)).flatMap((l) => l.sites)
   const exits = () => [...knownExits(state.current, masir.live), blocked]
   const nameOf = (id: string) => exits().find((e) => e.id === id)?.name ?? ''
-  const exitItems = (now: string | undefined, pick: (id: string) => void): Item[] => exits().flatMap((e): Item[] => [
-    ...(e.id === 'block' ? ['line' as const] : []),
+  const exitItems = (now: string | undefined, pick: (id: string) => void): Item[] => exits().sort((a, b) => rank(b) - rank(a)).flatMap((e, i, all): Item[] => [
+    ...(e.id === 'block' || i > 0 && !isOn(e) && isOn(all[i - 1]) ? ['line' as const] : []),
     { label: e.name, color: e.color, checked: e.id === now, run: () => pick(e.id) },
   ])
 
+  const isOn = (e: Known) => !!e.exit?.on || e.id === 'direct'
+  const rank = (e: Known) => (e.id === 'block' ? 0 : isOn(e) ? 2 : 1)
   /** The part that apps and sites share. */
   const targetItems = (target: Target, name: string, from: Seen, extra: Item[] = []): Item[] => {
     const seen = { ...from, covers }
@@ -112,7 +114,7 @@ export function useActionLayer(masir: Masir, page: string, see: (filter: Filter)
         ...(exit.id !== 'block' && state.current.defaultExit !== exit.id ? [{ label: t.makeDefault, run: () => change('PATCH', '/api/state', { defaultExit: exit.id }) }] : []),
         { label: t.newRuleVia, run: () => setForm({ kind: 'rule', preset: { exit: exit.id } }) },
         { label: t.seeTraffic, run: () => see({ only: exit.id }) },
-        ...(config ? ['line' as const, { label: `${t.edit}…`, run: () => actions.editExit(config) }, { label: `${t.remove}…`, danger: true, run: () => actions.removeExit(config) }] : []),
+        ...(config ? ['line' as const, { label: `${t.edit}…`, run: () => actions.editExit(config) }, ...(config.sub && !config.gone ? [] : [{ label: `${t.remove}…`, danger: true, run: () => actions.removeExit(config) }])] : []),
       ]
       setMenu({ ...placeOf(e), title: exit.name, items })
     },
@@ -130,6 +132,25 @@ export function useActionLayer(masir: Masir, page: string, see: (filter: Filter)
           { label: t.deleteRule, danger: true, run: () => void removeRule(rule).catch(fail) },
         ],
       })
+    },
+    sub: (e, sub) => {
+      e.preventDefault()
+      setMenu({
+        ...placeOf(e), title: sub.name, items: [
+          { label: t.updateSub, run: () => void actions.updateSub(sub) },
+          { label: `${t.edit}…`, run: () => setForm({ kind: 'sub', sub }) },
+          'line',
+          { label: `${t.removeSub}…`, danger: true, run: () => setForm({ kind: 'removeSub', sub }) },
+        ],
+      })
+    },
+    updateSub: async (sub) => {
+      const before = new Set(state.current.exits.filter((x) => x.sub === sub.id).map((x) => x.id))
+      try {
+        const mine = (await masir.change('POST', `/api/subs/${sub.id}/update`)).exits.filter((x) => x.sub === sub.id && !x.gone)
+        const added = mine.filter((x) => !before.has(x.id)).length
+        setNote({ text: t.subUpdated(num(mine.length)) + (added > 0 ? ` ${t.subAdded(num(added))}` : '') })
+      } catch (error) { fail(error as ApiError) }
     },
     editRule: (rule) => setForm({ kind: 'rule', rule }),
     addPacks: () => setForm({ kind: 'packs' }),
@@ -157,7 +178,9 @@ export function useActionLayer(masir: Masir, page: string, see: (filter: Filter)
   const layer = (
     <>
       {form?.kind === 'rule' && <RuleForm key={form.rule?.id ?? 'new'} rule={form.rule} preset={form.preset} masir={masir} onLists={actions.addPacks} onSave={(rule) => saveRule(rule, form.seen)} onRemove={removeRule} onClose={close} />}
-      {form?.kind === 'exit' && <ExitForm key={form.exit?.id ?? 'new'} exit={form.exit} masir={masir} onClose={close} />}
+      {form?.kind === 'exit' && <ExitForm key={form.exit?.id ?? 'new'} exit={form.exit} masir={masir} onDone={(text) => setNote({ text })} onClose={close} />}
+      {form?.kind === 'sub' && <SubForm sub={form.sub} masir={masir} onClose={close} />}
+      {form?.kind === 'removeSub' && <RemoveSub sub={form.sub} masir={masir} onClose={close} />}
       {form?.kind === 'remove' && <RemoveExit exit={form.exit} masir={masir} onClose={close} />}
       {form?.kind === 'packs' && <Packs masir={masir} onClose={close} onSave={(top, bottom) => save([...top, ...state.current.rules, ...bottom], t.rulesAdded(num(top.length + bottom.length)))} />}
       {menu && <Menu key={`${menu.x},${menu.y},${menu.title}`} menu={menu} onClose={() => setMenu(undefined)} />}

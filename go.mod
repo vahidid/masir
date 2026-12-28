@@ -8,6 +8,7 @@ require (
 	github.com/miekg/dns v1.1.73
 	github.com/sagernet/sing v0.9.7-0.20261215065025-7151e5119da6
 	github.com/sagernet/sing-box v1.14.10
+	github.com/sagernet/wireguard-go v0.0.8-0.20261213132849-e688beddfd07
 	github.com/wailsapp/wails/v3 v3.2.0
 	github.com/xtls/xray-core v1.260327.1-0.20261109052709-676eaf66f8f0
 	golang.org/x/net v0.64.0

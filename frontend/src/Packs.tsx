@@ -62,7 +62,7 @@ export function Packs({ masir, onSave, onClose }: { masir: Masir; onSave: (top: 
           <section className="pack-group" key={group} aria-label={t.packs[group].name}>
             <div className="pack-head">
               <div className="cut-box"><h3>{t.packs[group].name}</h3>{t.packs[group].text && <p className="quiet">{t.packs[group].text}</p>}</div>
-              {group !== 'other' && <ExitSelect value={via[group]} exits={exits} label={`${t.packs[group].name}: ${t.via}`} onChange={(id) => setVia({ ...via, [group]: id })} />}
+              {group !== 'other' && <ExitSelect value={via[group]} exits={exits} masir={masir} label={`${t.packs[group].name}: ${t.via}`} onChange={(id) => setVia({ ...via, [group]: id })} />}
             </div>
             {group !== 'other' && via[group] === 'direct' && free.some((id) => chosen.has(id)) && <p className="field-error">{t.needExit}</p>}
             <div className="pack-list">

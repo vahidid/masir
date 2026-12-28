@@ -3,9 +3,6 @@ package daemon
 import (
 	"context"
 	"encoding/json"
-	"errors"
-	"fmt"
-	"io"
 	"log"
 	"net/http"
 	"os"
@@ -86,7 +83,11 @@ func (s *Server) listsNow() listsAnswer {
 
 // updateLists downloads the newest file and uses it when it is newer.
 func (s *Server) updateLists(ctx context.Context) error {
-	file, err := s.downloadLists(ctx)
+	var file *lists.File
+	err := s.download(ctx, s.listsFrom, nil, lists.MaxSize, func(_ http.Header, raw []byte) (err error) {
+		file, err = lists.Parse(raw)
+		return err
+	})
 	if err != nil {
 		return model.Errorf("lists_download", "%v", err)
 	}
@@ -116,50 +117,9 @@ func (s *Server) updateLists(ctx context.Context) error {
 	return s.engine.Apply(expand(s.state, s.lists))
 }
 
-// downloadLists tries the plain internet first, then each connected VPN: the
-// source can be blocked.
-func (s *Server) downloadLists(ctx context.Context) (*lists.File, error) {
-	var failed error
-	for _, client := range append([]*http.Client{http.DefaultClient}, s.engine.Clients()...) {
-		for _, source := range s.listsFrom {
-			file, err := fetchLists(ctx, client, source)
-			if err == nil {
-				return file, nil
-			}
-			failed = errors.Join(failed, err)
-			if ctx.Err() != nil {
-				return nil, failed
-			}
-		}
-	}
-	return nil, failed
-}
-
-func fetchLists(ctx context.Context, client *http.Client, source string) (*lists.File, error) {
-	ctx, cancel := context.WithTimeout(ctx, 12*time.Second)
-	defer cancel()
-	request, err := http.NewRequestWithContext(ctx, http.MethodGet, source, nil)
-	if err != nil {
-		return nil, err
-	}
-	response, err := client.Do(request)
-	if err != nil {
-		return nil, err
-	}
-	defer response.Body.Close()
-	if response.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("%s: %s", source, response.Status)
-	}
-	raw, err := io.ReadAll(io.LimitReader(response.Body, lists.MaxSize))
-	if err != nil {
-		return nil, err
-	}
-	return lists.Parse(raw)
-}
-
-// keepLists looks for a new file once a day. It compares clock times, because
-// a timer stands still while the Mac sleeps.
-func (s *Server) keepLists(ctx context.Context) {
+// keepUpdated reads the lists and the subscriptions again when it is time. It
+// compares clock times, because a timer stands still while the Mac sleeps.
+func (s *Server) keepUpdated(ctx context.Context) {
 	var tried time.Time
 	timer := time.NewTicker(time.Minute)
 	defer timer.Stop()
@@ -169,6 +129,7 @@ func (s *Server) keepLists(ctx context.Context) {
 			return
 		case <-timer.C:
 		}
+		s.updateDueSubs(ctx)
 		s.mu.Lock()
 		checked := s.listsChecked
 		s.mu.Unlock()

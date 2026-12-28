@@ -118,3 +118,53 @@ func TestNames(t *testing.T) {
 		}
 	})
 }
+
+// An app that kept a temporary address over a restart must still reach the same name.
+func TestTemporaryAddressAfterRestart(t *testing.T) {
+	folder := t.TempDir()
+	state := model.State{On: true, DefaultExit: model.ExitDirect, Rules: []model.Rule{
+		{ID: "r", On: true, Sites: []string{"first.example", "second.example"}, Exit: "x"},
+	}}
+	run := func(use func(e *Engine, port int)) {
+		port := freePort(t)
+		e := New(Options{ProxyPort: uint16(port), Folder: folder, UsageFile: folder + "/usage.json"})
+		e.self = ""
+		defer e.Close()
+		if err := e.Apply(state); err != nil {
+			t.Fatal(err)
+		}
+		use(e, port)
+	}
+	lookup := func(e *Engine, name string) string {
+		response, err := e.names.Exchange(context.Background(), new(mDNS.Msg).SetQuestion(name+".", mDNS.TypeA), adapter.DNSQueryOptions{})
+		if err != nil || len(response.Answer) == 0 {
+			t.Fatalf("%s: %v %v", name, response, err)
+		}
+		return response.Answer[0].(*mDNS.A).A.String()
+	}
+	var before string
+	run(func(e *Engine, _ int) { before = lookup(e, "first.example") })
+	run(func(e *Engine, port int) {
+		if other := lookup(e, "second.example"); other == before {
+			t.Errorf("%s now belongs to another site", before)
+		}
+		exit := &recorder{asked: make(chan M.Socksaddr, 1)}
+		e.mu.Lock()
+		e.exits["x"] = &slot{config: model.Exit{ID: "x"}, running: exit}
+		e.mu.Unlock()
+		socks, _ := proxy.FromURL(&url.URL{Scheme: "socks5", Host: "127.0.0.1:" + strconv.Itoa(port)}, proxy.Direct)
+		conn, err := socks.Dial("tcp", before+":22")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer conn.Close()
+		select {
+		case got := <-exit.asked:
+			if got.String() != "first.example:22" {
+				t.Errorf("the exit got %s", got)
+			}
+		case <-time.After(3 * time.Second):
+			t.Error("the old address does not work")
+		}
+	})
+}

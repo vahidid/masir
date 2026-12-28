@@ -29,6 +29,7 @@ const paths: Record<string, ReactNode> = {
   play: <polygon points="8 6 19 12 8 18 8 6" />,
   list: <><path d="M10 6h10M10 12h10M10 18h10" /><path d="M3.500 6l1.200 1.200L7 5M3.500 12l1.200 1.200L7 11M3.500 18l1.200 1.200L7 17" /></>,
   more: <g fill="currentColor" stroke="none">{[5.5, 12, 18.5].map((x) => <circle key={x} cx={x} cy="12" r="1.6" />)}</g>,
+  refresh: <path d="M20 11a8 8 0 0 0-14.500-3.500L4 9M4 4v5h5M4 13a8 8 0 0 0 14.500 3.500L20 15M20 20v-5h-5" />,
   gauge: <path d="M4.5 17a8.5 8.5 0 1 1 15 0M12 14l3.5-4.5" />,
   app: <><rect x="4" y="4" width="16" height="16" rx="4.5" /><path d="M9 12h6" /></>,
 }
@@ -123,12 +124,16 @@ export function Field({ id, label, optional, error, children }: { id?: string; l
   )
 }
 
-export const ErrorText = ({ error }: { error?: Error }) => error ? (
-  <div className="field-error" role="alert">
-    {error.message}
-    {typeof error.cause === 'string' && error.cause && <span className="error-detail" dir="ltr">{error.cause}</span>}
-  </div>
-) : null
+export function ErrorText({ error }: { error?: Error }) {
+  const box = useRef<HTMLDivElement>(null)
+  useEffect(() => { box.current?.scrollIntoView({ block: 'nearest' }) }, [error]) // it can be below the fold of a long form
+  return error ? (
+    <div className="field-error" role="alert" ref={box}>
+      {error.message}
+      {typeof error.cause === 'string' && error.cause && <span className="error-detail" dir="ltr">{error.cause}</span>}
+    </div>
+  ) : null
+}
 
 export function Segmented<T extends string>({ value, options, label, onChange }: { value: T; options: [T, string][]; label: string; onChange: (value: T) => void }) {
   return (

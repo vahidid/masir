@@ -58,7 +58,7 @@ func TestOVPN(t *testing.T) {
 	if options["static_challenge"] != "Enter code" || options["ping_restart"] != "120s" || options["routes"].([]any)[0] != "10.8.0.0/16" {
 		t.Fatalf("options: %v", options)
 	}
-	info, err := InspectOVPN(inlined)
+	info, err := Inspect(inlined)
 	if err != nil || !info.NeedPassword || info.Server != "vpn.example.com" {
 		t.Fatalf("info: %+v %v", info, err)
 	}

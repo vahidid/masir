@@ -32,6 +32,7 @@ type Host struct {
 	Show     func()
 	Quit     func()
 	Copy     func(text string) bool
+	Updates  func() *Updates
 }
 
 func respond(w http.ResponseWriter, value any, err error) {
@@ -107,14 +108,18 @@ func Handler(socket string, host Host) http.Handler {
 		}
 		respond(w, true, err)
 	})
-	mux.HandleFunc("POST /app/ovpn", func(w http.ResponseWriter, _ *http.Request) {
+	mux.HandleFunc("POST /app/config", func(w http.ResponseWriter, _ *http.Request) {
 		path, err := host.PickFile("")
 		if err != nil || path == "" {
 			respond(w, nil, err)
 			return
 		}
-		result, err := ReadOVPN(path)
+		result, err := ReadConfig(path)
 		respond(w, result, err)
+	})
+	// The server of the NetBird app, if this Mac has it.
+	mux.HandleFunc("GET /app/netbird", func(w http.ResponseWriter, r *http.Request) {
+		respond(w, macos.NetBirdServer(r.Context()), nil)
 	})
 	mux.HandleFunc("POST /app/signin", func(w http.ResponseWriter, r *http.Request) {
 		var request model.BrowserSignIn
@@ -126,6 +131,15 @@ func Handler(socket string, host Host) http.Handler {
 		defer cancel()
 		answer, err := macos.SignIn(ctx, request, "Masir")
 		respond(w, answer, err)
+	})
+	mux.HandleFunc("GET /app/update", func(w http.ResponseWriter, _ *http.Request) { respond(w, host.Updates().Status(), nil) })
+	mux.HandleFunc("POST /app/update/check", func(w http.ResponseWriter, r *http.Request) {
+		err := host.Updates().Check(r.Context())
+		respond(w, host.Updates().Status(), err)
+	})
+	mux.HandleFunc("POST /app/update/install", func(w http.ResponseWriter, _ *http.Request) {
+		go host.Updates().Install(macos.AppPath())
+		respond(w, true, nil)
 	})
 	mux.HandleFunc("GET /app/login-item", func(w http.ResponseWriter, _ *http.Request) { respond(w, macos.LoginItem(), nil) })
 	mux.HandleFunc("PUT /app/login-item", func(w http.ResponseWriter, r *http.Request) {
@@ -195,16 +209,16 @@ func waitForService(ctx context.Context, transport http.RoundTripper) error {
 	return model.Errorf("install_failed", "the service did not start; see /Library/Logs/Masir.log")
 }
 
-// OVPN is an .ovpn file with everything it needs inside.
-type OVPN struct {
+// VPNFile is an .ovpn or .conf file with everything it needs inside.
+type VPNFile struct {
 	Name   string `json:"name"`
 	Config string `json:"config"`
-	importer.OVPNInfo
+	importer.FileInfo
 }
 
-// ReadOVPN reads the file and the keys next to it with the rights of the user,
+// ReadConfig reads the file and the keys next to it with the rights of the user,
 // not with the rights of the service.
-func ReadOVPN(path string) (*OVPN, error) {
+func ReadConfig(path string) (*VPNFile, error) {
 	raw, err := readSmall(path)
 	if err != nil {
 		return nil, err
@@ -218,11 +232,11 @@ func ReadOVPN(path string) (*OVPN, error) {
 	if err != nil {
 		return nil, err
 	}
-	info, err := importer.InspectOVPN(config)
+	info, err := importer.Inspect(config)
 	if err != nil {
 		return nil, err
 	}
-	return &OVPN{Name: filepath.Base(path), Config: config, OVPNInfo: info}, nil
+	return &VPNFile{Name: filepath.Base(path), Config: config, FileInfo: info}, nil
 }
 
 func readSmall(path string) ([]byte, error) {

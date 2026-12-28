@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react'
-import type { Exit, Known, Rule } from './api'
+import type { Exit, Known, Rule, Subscription } from './api'
 import type { Seen } from './quick'
 import { Dot, Icon } from './ui'
 
@@ -14,6 +14,8 @@ export type Actions = {
   site: (e: MouseEvent, seen: Seen & { host: string }) => void
   exit: (e: MouseEvent, exit: Known) => void
   rule: (e: MouseEvent, rule: Rule) => void
+  sub: (e: MouseEvent, sub: Subscription) => void
+  updateSub: (sub: Subscription) => Promise<void>
   editRule: (rule?: Rule) => void
   addPacks: () => void
   editExit: (exit?: Exit) => void

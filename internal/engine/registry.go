@@ -22,6 +22,7 @@ import (
 	"github.com/sagernet/sing-box/protocol/openconnect"
 	"github.com/sagernet/sing-box/protocol/openvpn"
 	"github.com/sagernet/sing-box/protocol/tun"
+	"github.com/sagernet/sing-box/protocol/wireguard"
 	singjson "github.com/sagernet/sing/common/json"
 )
 
@@ -39,10 +40,12 @@ func engineContext(ctx context.Context, routes *Engine) context.Context {
 	outbound.Register[option.StubOptions](outbounds, routerType, func(context.Context, adapter.Router, log.ContextLogger, string, option.StubOptions) (adapter.Outbound, error) {
 		return routes, nil
 	})
+	outbound.Register[netbirdOptions](outbounds, netbirdType, newNetBird)
 
 	endpoints := endpoint.NewRegistry()
 	openconnect.RegisterEndpoint(endpoints)
 	openvpn.RegisterEndpoint(endpoints)
+	wireguard.RegisterEndpoint(endpoints)
 
 	resolvers := dns.NewTransportRegistry()
 	transport.RegisterUDP(resolvers)

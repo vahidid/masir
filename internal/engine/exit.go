@@ -54,23 +54,31 @@ func (blockExit) Answer(model.ChallengeAnswer) error { return nil }
 func (blockExit) Internal(string, netip.Addr) bool   { return false }
 func (blockExit) Close() error                       { return nil }
 
-func startExit(exit model.Exit) (runningExit, error) {
+// startExit gets the folder of the service for the exits that keep a file.
+func startExit(exit model.Exit, folder string) (runningExit, error) {
 	if exit.Kind == model.KindV2Ray {
 		return startXray(exit)
 	}
-	return startSing(exit)
+	return startSing(exit, folder)
 }
 
 const exitTag = "exit"
 
-// singExit runs a direct exit, OpenVPN, FortiGate or OpenConnect.
+// singExit runs every exit except V2Ray.
 type singExit struct {
 	box      *box.Box
 	outbound adapter.Outbound
+	watched  watched // WireGuard and NetBird only
 	dns      adapter.DNSRouter
 	system   adapter.DNSTransport
 	custom   adapter.DNSTransport
 	vpn      adapter.DNSTransport
+}
+
+// watched is a VPN whose state sing-box does not know.
+type watched interface {
+	live() model.ExitLive
+	info() tunnelInfo
 }
 
 func dnsServer(tag, address string, viaExit bool) map[string]any {
@@ -90,10 +98,11 @@ func dnsServer(tag, address string, viaExit bool) map[string]any {
 	return server
 }
 
-func startSing(exit model.Exit) (*singExit, error) {
+func startSing(exit model.Exit, folder string) (*singExit, error) {
 	servers := []any{map[string]any{"tag": "system", "type": "local"}}
 	config := map[string]any{}
 	custom := exit.DNS
+	var tunnel *importer.WireGuard
 	switch exit.Kind {
 	case model.KindDirect, model.KindInterface:
 		outbound := map[string]any{"type": "direct", "tag": exitTag}
@@ -128,6 +137,27 @@ func startSing(exit model.Exit) (*singExit, error) {
 		if custom != "" {
 			servers = append(servers, dnsServer("custom", custom, true))
 		}
+	case model.KindWireGuard:
+		var err error
+		if tunnel, err = importer.ReadWireGuard(exit.Config); err != nil {
+			return nil, err
+		}
+		tunnel.Options["type"], tunnel.Options["tag"], tunnel.Options["domain_resolver"] = "wireguard", exitTag, "system"
+		config["endpoints"] = []any{tunnel.Options}
+		if tunnel.DNS.IsValid() {
+			inside := slices.ContainsFunc(tunnel.Allowed, func(network netip.Prefix) bool { return network.Contains(tunnel.DNS) })
+			servers = append(servers, dnsServer("vpn", tunnel.DNS.String(), inside))
+		}
+		if custom != "" {
+			servers = append(servers, dnsServer("custom", custom, true))
+		}
+	case model.KindNetBird:
+		config["outbounds"] = []any{map[string]any{
+			"type": netbirdType, "tag": exitTag, "folder": folder, "id": exit.ID, "management": exit.Server, "setup_key": exit.Password,
+		}}
+		if custom != "" {
+			servers = append(servers, dnsServer("custom", custom, true))
+		}
 	}
 	config["dns"] = map[string]any{"servers": servers, "final": "system"}
 	config["route"] = map[string]any{"auto_detect_interface": true, "default_domain_resolver": "system"}
@@ -148,6 +178,11 @@ func startSing(exit model.Exit) (*singExit, error) {
 		return nil, errors.New("exit did not start")
 	}
 	result := &singExit{box: instance, outbound: outbound, dns: service.FromContext[adapter.DNSRouter](ctx)}
+	if tunnel != nil {
+		result.watched = &wireGuard{config: tunnel, device: deviceOf(outbound), start: time.Now()}
+	} else if vpn, ok := outbound.(*netbird); ok {
+		result.watched = vpn
+	}
 	resolvers := service.FromContext[adapter.DNSTransportManager](ctx)
 	result.system, _ = resolvers.Transport("system")
 	result.custom, _ = resolvers.Transport("custom")
@@ -211,6 +246,14 @@ func (e *singExit) lookup(ctx context.Context, domain string) ([]netip.Addr, err
 	if isVPN && !info.ipv6 {
 		strategy = C.DomainStrategyIPv4Only
 	}
+	if vpn, ok := e.outbound.(*netbird); ok {
+		// A DNS that the user chose cannot know the names of the network.
+		if own, any := vpn.knows(domain); own || any && e.custom == nil {
+			if addresses, err := vpn.lookup(ctx, domain); err == nil {
+				return addresses, nil
+			}
+		}
+	}
 	if e.custom != nil {
 		return query(e.custom, strategy)
 	}
@@ -230,9 +273,13 @@ type tunnelInfo struct {
 	address   string
 	since     time.Time
 	networks  []netip.Prefix // the tunnel's own network
+	domains   []string       // names that the VPN calls its own
 }
 
 func (e *singExit) tunnel() (tunnelInfo, bool) {
+	if e.watched != nil {
+		return e.watched.info(), true
+	}
 	convert := func(v4, v6 []netip.Prefix, dns []netip.Addr, since time.Time) tunnelInfo {
 		info := tunnelInfo{dns: len(dns) > 0, ipv6: len(v6) > 0, since: since, networks: append(slices.Clone(v4), v6...)}
 		if len(v4) > 0 {
@@ -280,7 +327,21 @@ func (e *singExit) ListenPacket(ctx context.Context, destination M.Socksaddr) (n
 	return N.ListenSerial(ctx, e.outbound, destination, addresses)
 }
 
+// ownName reports whether the name is one of the domains or below one.
+func ownName(domain string, domains []string) bool {
+	return slices.ContainsFunc(domains, func(parent string) bool {
+		return domain == parent || strings.HasSuffix(domain, "."+parent)
+	})
+}
+
 func (e *singExit) Internal(domain string, addr netip.Addr) bool {
+	info, _ := e.tunnel()
+	if domain != "" && ownName(domain, info.domains) {
+		return true
+	}
+	if domain == "" && slices.ContainsFunc(info.networks, func(network netip.Prefix) bool { return network.Contains(addr) }) {
+		return true
+	}
 	vpn, ok := e.outbound.(adapter.OutboundWithPreferredRoutes)
 	if !ok {
 		return false
@@ -289,9 +350,6 @@ func (e *singExit) Internal(domain string, addr netip.Addr) bool {
 	if domain != "" {
 		// A VPN that wants all names would match this one too.
 		return !vpn.PreferredDomain(metadata, "example.invalid") && vpn.PreferredDomain(metadata, domain)
-	}
-	if info, _ := e.tunnel(); slices.ContainsFunc(info.networks, func(network netip.Prefix) bool { return network.Contains(addr) }) {
-		return true
 	}
 	if !addr.IsValid() || !vpn.PreferredAddress(metadata, addr) {
 		return false
@@ -315,7 +373,10 @@ func (e *singExit) Status() model.ExitLive {
 			live.Challenge = openConnectChallenge(c)
 		}
 	default:
-		return live
+		if e.watched == nil {
+			return live
+		}
+		live = e.watched.live()
 	}
 	if live.Status == adapter.OpenConnectStateAuthPending {
 		live.Status = model.StatusAuth
@@ -396,6 +457,10 @@ func (e *singExit) Answer(answer model.ChallengeAnswer) error {
 		return vpn.CompleteChallenge(answer.ID, adapter.OpenVPNChallengeResponse{
 			Username: answer.Values["username"], Password: answer.Values["password"], Secret: answer.Values["secret"],
 		})
+	case *netbird: // the page itself completes the sign-in
+		if answer.Cancel {
+			return vpn.command(map[string]any{"cancel": true})
+		}
 	case adapter.OpenConnectEndpoint:
 		if answer.Cancel {
 			return vpn.CancelAuthChallenge(answer.ID)

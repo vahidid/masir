@@ -4,10 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net"
 	"net/netip"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"time"
 
 	"masir/internal/importer"
@@ -147,9 +149,16 @@ func (e *xrayExit) destination(network xnet.Network, target M.Socksaddr) xnet.De
 	return xnet.Destination{Network: network, Address: address, Port: xnet.Port(target.Port)}
 }
 
+// errHTTP3 makes a browser use HTTP/2 at once. Many of these servers drop
+// HTTP/3 (XTLS Vision does) without an answer, and the browser waits for it.
+var errHTTP3 = fmt.Errorf("HTTP/3 does not pass a V2Ray server: %w", syscall.ECONNREFUSED)
+
 func (e *xrayExit) DialContext(ctx context.Context, network string, target M.Socksaddr) (net.Conn, error) {
 	kind := xnet.Network_TCP
 	if N.NetworkName(network) == N.NetworkUDP {
+		if target.Port == 443 {
+			return nil, errHTTP3
+		}
 		kind = xnet.Network_UDP
 	}
 	// Xray ties the connection to this context, so it must outlive the dial.
@@ -157,6 +166,9 @@ func (e *xrayExit) DialContext(ctx context.Context, network string, target M.Soc
 }
 
 func (e *xrayExit) ListenPacket(ctx context.Context, target M.Socksaddr) (net.PacketConn, netip.Addr, error) {
+	if target.Port == 443 {
+		return nil, netip.Addr{}, errHTTP3
+	}
 	if !target.IsDomain() {
 		conn, err := core.DialUDP(context.WithoutCancel(ctx), e.instance)
 		return conn, netip.Addr{}, err

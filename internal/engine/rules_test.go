@@ -16,6 +16,7 @@ func TestRules(t *testing.T) {
 		{ID: "either", On: true, Apps: []model.App{{Path: "/Applications/Video.app"}}, Sites: []string{"video.example"}, Exit: "e"},
 		{ID: "ending", On: true, Sites: []string{"ir"}, Exit: "direct"},
 		{ID: "app", On: true, Apps: []model.App{chrome}, Exit: "d"},
+		{ID: "named", On: true, Sites: []string{"git.work.ir"}, Exit: "work"},
 	}})
 	internal := func(domain string, addr netip.Addr) string {
 		if domain == "git.corp.local" || domain == "git.corp.ir" || addr.IsValid() && netip.MustParsePrefix("10.0.0.0/8").Contains(addr) {
@@ -42,6 +43,8 @@ func TestRules(t *testing.T) {
 		{"VPN network wins over an app rule", "", "10.2.0.1", browser, ruleInternal, "vpn"},
 		{"VPN name wins over the default", "git.corp.local", "", owner{}, ruleInternal, "vpn"},
 		{"a complete ending", "shop.ir", "", browser, "ending", "direct"},
+		{"a later rule that names the site wins over a complete ending", "git.work.ir", "", owner{}, "named", "work"},
+		{"also in an app with its own rule below the ending", "git.work.ir", "", browser, "named", "work"},
 		{"VPN name wins over a complete ending", "git.corp.ir", "", browser, ruleInternal, "vpn"},
 		{"a rule that names the network wins", "", "10.1.0.1", browser, "site", "c"},
 	} {

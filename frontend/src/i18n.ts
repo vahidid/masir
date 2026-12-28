@@ -20,15 +20,16 @@ const fa = {
   edit: 'ویرایش', remove: 'حذف', save: 'ذخیره', cancel: 'انصراف', close: 'بستن', add: 'افزودن',
   statusOff: 'خاموش', statusConnecting: 'در حال اتصال…', statusAuth: 'منتظر ورود', statusConnected: 'متصل', statusError: 'خطا',
   removeExitTitle: (name: string) => `«${name}» حذف شود؟`, removeExitText: 'مشخصات و رمز این خروجی هم پاک می‌شود.',
-  kindDirect: 'DNS دلخواه', kindInterface: 'کارت شبکه', kindV2ray: 'V2Ray / Xray', kindOpenvpn: 'OpenVPN', kindFortinet: 'FortiGate', kindOpenconnect: 'OpenConnect',
+  kindDirect: 'DNS دلخواه', kindInterface: 'کارت شبکه', kindV2ray: 'V2Ray / Xray', kindOpenvpn: 'OpenVPN', kindFortinet: 'FortiGate', kindOpenconnect: 'OpenConnect', kindWireguard: 'WireGuard', kindNetbird: 'NetBird',
   name: 'نام', color: 'رنگ', colorN: (n: string) => `رنگ ${n}`, optional: '(اختیاری)',
-  link: 'لینک اتصال یا نشانی اشتراک', links: (n: string) => `${n} سرور پیدا شد`,
+  link: 'لینک اتصال', links: (n: string) => `${n} سرور پیدا شد`,
   dns: 'نشانی DNS', dnsOptional: 'DNS این خروجی', card: 'کارت شبکه', noCards: 'کارت شبکهٔ دیگری وصل نیست.',
-  pickFile: 'انتخاب فایل ‎.ovpn', dropFile: 'یا فایل را اینجا رها کن', changeFile: 'انتخاب فایل دیگر', fileSaved: 'فایل ذخیره شده است',
+  pickFile: (type: string) => `انتخاب فایل ‎${type}`, dropFile: 'یا فایل را اینجا رها کن', pasteConfig: 'یا متن کانفیگ را بچسبان', changeFile: 'انتخاب فایل دیگر', fileSaved: 'فایل ذخیره شده است',
+  netbirdServer: 'نشانی سرور NetBird', setupKey: 'کلید نصب (Setup key)', setupKeyHint: 'بدون این کلید، با حساب شرکت در مرورگر وارد می‌شوی.',
   server: 'نشانی سرور', username: 'نام کاربری', password: 'رمز عبور', passwordSaved: 'ذخیره شده', protocol: 'نوع سرور',
   more: 'تنظیمات بیشتر', realm: 'Realm', group: 'گروه', totp: 'کلید کد یک‌بارمصرف', totpHint: 'با این کلید، کد خودکار وارد می‌شود.',
   autoInternal: 'شبکهٔ داخلی شرکت خودکار از این VPN برود',
-  oneTimeCode: 'کد یک‌بارمصرف', confirm: 'تأیید و اتصال',
+  asksCode: 'با کد وصل می‌شود', oneTimeCode: 'کد یک‌بارمصرف', confirm: 'تأیید و اتصال',
   browserWaiting: 'صفحهٔ ورود باز شد', browserText: 'بعد از ورود، اتصال خودکار برقرار می‌شود.', openPage: 'باز کردن صفحهٔ ورود',
   apps: 'برنامه‌ها', searchApps: 'جست‌وجوی برنامه…', otherApp: 'برنامه یا فایل اجرایی دیگر…', sites: 'سایت‌ها یا IP', removeItem: (x: string) => `حذف ${x}`,
   match: 'شرط قانون', matchEither: 'این برنامه‌ها و این سایت‌ها', matchBoth: 'این سایت‌ها فقط در این برنامه‌ها', onlyOn: 'فقط سایت‌های', via: 'از این خروجی برود',
@@ -44,6 +45,13 @@ const fa = {
   },
   packRule: (group: string, name: string) => `${group}: ${name}`, addRules: (n: string) => `افزودن ${n} قانون`, rulesAdded: (n: string) => `${n} قانون اضافه شد.`,
   needExit: 'برای این بسته‌ها یک DNS یا VPN انتخاب کن.', siteCount: (n: string) => `${n} نشانی`, sitesOf: (n: string, name: string) => `${name}: ${n} نشانی`, chooseAll: 'انتخاب همه', chooseNone: 'برداشتن همه',
+  groupNet: 'اینترنت و DNS', groupVpn: 'VPN', groupV2ray: 'V2Ray', searchExits: 'جست‌وجوی خروجی…',
+  exitFilter: { all: 'همه', on: 'روشن', net: 'اینترنت و DNS', vpn: 'VPN', v2ray: 'V2Ray' },
+  ruleCount: (n: string) => `${n} قانون`, serverGone: 'دیگر در اشتراک نیست', noAnswer: 'پاسخ نداد', testAll: 'تست همه', testingAll: 'در حال تست…', showAll: (n: string) => `نمایش هر ${n} سرور`, showFew: 'نمایش کمتر',
+  subscription: 'اشتراک', oneServer: 'یک سرور', subLink: 'نشانی اشتراک', newSubLink: 'نشانی جدید اشتراک', addSub: 'افزودن اشتراک', editSub: 'ویرایش اشتراک', removeSub: 'حذف اشتراک', updateSub: 'به‌روزرسانی',
+  removeSubText: (n: string) => `${n} سرور این اشتراک هم حذف می‌شود.`, updatedAt: (when: string) => `به‌روزرسانی: ${when}`, subFailed: (why: string) => `به‌روزرسانی نشد. ${why}`,
+  usedOf: (used: string, total: string) => `${used} از ${total}`, usedSize: (used: string) => `مصرف ${used}`, until: (day: string) => `تا ${day}`, ended: (day: string) => `${day} تمام شد`,
+  subReady: (name: string, n: string) => `«\u2068${name}\u2069» با ${n} سرور اضافه شد. سرور دلخواهت را روشن کن.`, subUpdated: (n: string) => `اشتراک به‌روز شد: ${n} سرور.`, subAdded: (n: string) => `${n} سرور تازه است.`,
   addToRule: 'افزودن به قانون', newRule: 'قانون جدید…', newRuleIn: (app: string) => `قانون جدید، فقط در \u2068${app}\u2069…`, newRuleVia: 'قانون جدید با این خروجی…',
   editRuleOf: (name: string) => `ویرایش قانون «\u2068${name}\u2069»…`, wholeSite: (x: string) => `کل \u2068${x}\u2069`, onlySite: (x: string) => `فقط \u2068${x}\u2069`,
   copyAddress: 'کپی نشانی', copied: 'نشانی کپی شد.', seeTraffic: 'دیدن ترافیک', inFinder: 'نمایش در Finder', makeDefault: 'خروجی پیش‌فرض شود',
@@ -53,7 +61,9 @@ const fa = {
   ruleDeleted: (x: string) => `قانون «\u2068${x}\u2069» حذف شد.`, testing: (x: string) => `تست \u2068${x}\u2069…`, answered: (x: string, time: string) => `\u2068${x}\u2069 در ${time} پاسخ داد.`,
   look: 'ظاهر و زبان', language: 'زبان', theme: 'پوسته', system: 'سیستم', light: 'روشن', dark: 'تیره',
   startup: 'شروع', loginItem: 'اجرا هنگام ورود به macOS',
-  service: 'سرویس پس‌زمینه', serviceOK: 'نصب شده و فعال', removeService: 'حذف سرویس', version: 'نسخه',
+  service: 'سرویس پس‌زمینه', serviceOK: 'نصب شده و فعال', removeService: 'حذف سرویس',
+  version: 'نسخهٔ مسیر', thisVersion: (v: string) => `نسخهٔ \u2068${v}\u2069`, newVersion: (v: string) => `نسخهٔ \u2068${v}\u2069 آماده است`, aNewVersion: 'نسخهٔ جدید', lastCheck: (when: string) => `آخرین بررسی: ${when}`,
+  checkVersion: 'بررسی نسخهٔ جدید', updateApp: 'به‌روزرسانی', updateSteps: 'بعد از دانلود، مسیر بسته و باز می‌شود و سرویس هم به‌روز می‌شود.', downloading: (part: string) => `در حال دانلود… ${part}`, restarting: 'در حال باز شدن دوباره…',
   removeServiceTitle: 'سرویس حذف شود؟', removeServiceText: 'همهٔ خروجی‌ها قطع می‌شوند. خروجی‌ها و قانون‌ها می‌مانند.',
   welcome: 'به مسیر خوش آمدی', welcomeText: 'برای هدایت ترافیک برنامه‌ها، مسیر یک سرویس پس‌زمینه نصب می‌کند. macOS یک بار رمز مدیر را می‌پرسد.',
   install: 'نصب سرویس', installing: 'در حال نصب…', updateService: 'به‌روزرسانی سرویس', updateText: 'نسخهٔ جدید مسیر به سرویس جدید نیاز دارد. macOS رمز مدیر را می‌پرسد.',
@@ -63,19 +73,20 @@ const fa = {
   certOwner: 'صاحب گواهی', certExpires: 'اعتبار تا', certFingerprint: 'اثر انگشت SHA-256', trust: 'اعتماد به این سرور', details: 'جزئیات',
   loading: 'در حال بارگذاری…',
   errors: {
-    name_required: 'نام را بنویس.', interface_required: 'یک کارت شبکه انتخاب کن.', link_required: 'لینک را وارد کن.', file_required: 'فایل ‎.ovpn را انتخاب کن.',
+    name_required: 'نام را بنویس.', interface_required: 'یک کارت شبکه انتخاب کن.', link_required: 'لینک را وارد کن.', file_required: 'فایل ‎.ovpn را انتخاب کن.', wg_required: 'فایل ‎.conf را انتخاب کن یا متنش را بچسبان.', wg_invalid: 'این کانفیگ WireGuard درست نیست.', wg_amnezia: 'این کانفیگ برای AmneziaWG است و پشتیبانی نمی‌شود.',
     server_required: 'نشانی سرور را بنویس.', server_invalid: 'نشانی سرور درست نیست.', dns_invalid: 'یک IP یا نشانی https وارد کن.',
     link_invalid: 'این لینک شناخته نشد.', link_network: 'نوع انتقال این لینک پشتیبانی نمی‌شود.', link_unsafe: 'این کانفیگ گزینه‌ای دارد که اجازه ندارد.',
     download: 'فهرست سرورها دانلود نشد.', ovpn_invalid: 'این فایل ‎.ovpn درست نیست.', ovpn_no_server: 'در این فایل نشانی سرور نیست.', ovpn_tap: 'حالت TAP پشتیبانی نمی‌شود.',
     ovpn_file_missing: 'این فایل به فایل دیگری نیاز دارد. با دکمهٔ «انتخاب فایل» و از کنار همان فایل‌ها انتخابش کن.', ovpn_pkcs12: 'فایل PKCS#12 پشتیبانی نمی‌شود.',
+    sub_url: 'نشانی اشتراک باید با https:// شروع شود.', sub_empty: 'در این نشانی سروری پیدا نشد.', sub_refused: 'سرویس‌دهنده این اشتراک را نپذیرفت. لینک و تاریخ پایانش را بررسی کن.', sub_devices: 'سهم دستگاه‌های این اشتراک پر شده است. یکی از دستگاه‌ها را در سرویس‌دهنده حذف کن.', sub_exists: 'این اشتراک را قبلاً اضافه کرده‌ای.', sub_used: 'یک قانون از سرورهای این اشتراک استفاده می‌کند. اول آن قانون را عوض کن.', sub_missing: 'این اشتراک دیگر وجود ندارد.',
     lists_download: 'فهرست تازه دانلود نشد. کمی بعد دوباره امتحان کن.', site_invalid: 'این سایت یا IP درست نیست.', rule_empty: 'دست‌کم یک برنامه یا سایت انتخاب کن.', exit_missing: 'یک خروجی انتخاب کن.',
     exit_used: 'یک قانون از این خروجی استفاده می‌کند. اول آن قانون را عوض کن.', exit_default: 'این خروجی پیش‌فرض است. اول پیش‌فرض را عوض کن.', exit_off: 'این خروجی خاموش است.',
     signin_port: 'یک برنامهٔ VPN دیگر، مثل FortiClient، پورت ورود را گرفته است. آن را ببند.', signin_closed: 'ورود کامل نشد.', url_invalid: 'صفحهٔ ورود امن نیست.',
-    install_failed: 'نصب انجام نشد.', service_blocked: 'macOS جلوی اجرای سرویس را گرفت.', login_item: 'macOS این تغییر را نپذیرفت.', engine: 'مسیر روشن نشد.', unknown: 'انجام نشد.', service: 'سرویس پاسخ نداد.',
+    install_failed: 'نصب انجام نشد.', update_check: 'نسخهٔ جدید بررسی نشد. اتصال به گیت‌هاب را بررسی کن.', update_download: 'نسخهٔ جدید دانلود نشد. دوباره امتحان کن.', update_place: 'مسیر از این پوشه به‌روز نمی‌شود. آن را به پوشهٔ Applications ببر و دوباره باز کن.', update_install: 'نسخهٔ جدید نصب نشد. مسیر همان نسخهٔ قبلی است.', service_blocked: 'macOS جلوی اجرای سرویس را گرفت.', login_item: 'macOS این تغییر را نپذیرفت.', engine: 'مسیر روشن نشد.', unknown: 'انجام نشد.', service: 'سرویس پاسخ نداد.',
   } as Record<string, string>,
   live: {
     cert: 'گواهی سرور تأیید نشد.', time: 'سرور پاسخ نداد.', auth: 'نام کاربری، رمز یا کد پذیرفته نشد.', name: 'نشانی سرور پیدا نشد.', refused: 'سرور اتصال را نپذیرفت.',
-    other: 'اتصال برقرار نشد.', off: 'خروجی این قانون خاموش است.', network: 'اینترنت در دسترس نیست.',
+    other: 'اتصال برقرار نشد.', off: 'خروجی این قانون خاموش است.', network: 'اینترنت در دسترس نیست.', signin: 'ورود کامل نشد. دوباره تلاش کن.',
   },
   bits: ['بیت', 'کیلوبیت', 'مگابیت', 'گیگابیت'], bytes: ['بایت', 'کیلوبایت', 'مگابایت', 'گیگابایت', 'ترابایت'],
 }
@@ -104,15 +115,16 @@ const en: Strings = {
   edit: 'Edit', remove: 'Delete', save: 'Save', cancel: 'Cancel', close: 'Close', add: 'Add',
   statusOff: 'Off', statusConnecting: 'Connecting…', statusAuth: 'Sign-in needed', statusConnected: 'Connected', statusError: 'Error',
   removeExitTitle: (name) => `Delete “${name}”?`, removeExitText: 'Its settings and password are deleted too.',
-  kindDirect: 'Custom DNS', kindInterface: 'Network card', kindV2ray: 'V2Ray / Xray', kindOpenvpn: 'OpenVPN', kindFortinet: 'FortiGate', kindOpenconnect: 'OpenConnect',
+  kindDirect: 'Custom DNS', kindInterface: 'Network card', kindV2ray: 'V2Ray / Xray', kindOpenvpn: 'OpenVPN', kindFortinet: 'FortiGate', kindOpenconnect: 'OpenConnect', kindWireguard: 'WireGuard', kindNetbird: 'NetBird',
   name: 'Name', color: 'Colour', colorN: (n) => `Colour ${n}`, optional: '(optional)',
-  link: 'Share link or subscription address', links: (n) => `${n} servers found`,
+  link: 'Share link', links: (n) => `${n} servers found`,
   dns: 'DNS address', dnsOptional: 'DNS for this exit', card: 'Network card', noCards: 'No other network card is connected.',
-  pickFile: 'Choose .ovpn file', dropFile: 'or drop the file here', changeFile: 'Choose another file', fileSaved: 'File is saved',
+  pickFile: (type) => `Choose ${type} file`, dropFile: 'or drop the file here', pasteConfig: 'Or paste the config text', changeFile: 'Choose another file', fileSaved: 'File is saved',
+  netbirdServer: 'NetBird server address', setupKey: 'Setup key', setupKeyHint: 'Without this key, you sign in with your company account in the browser.',
   server: 'Server address', username: 'User name', password: 'Password', passwordSaved: 'Saved', protocol: 'Server type',
   more: 'More settings', realm: 'Realm', group: 'Group', totp: 'One-time code key', totpHint: 'With this key, the code is filled in for you.',
   autoInternal: 'Send the company network through this VPN automatically',
-  oneTimeCode: 'One-time code', confirm: 'Confirm and connect',
+  asksCode: 'Needs a code to connect', oneTimeCode: 'One-time code', confirm: 'Confirm and connect',
   browserWaiting: 'The sign-in page is open', browserText: 'The connection starts when you finish.', openPage: 'Open the sign-in page',
   apps: 'Apps', searchApps: 'Search apps…', otherApp: 'Another app or program…', sites: 'Sites or IP addresses', removeItem: (x) => `Remove ${x}`,
   match: 'Rule condition', matchEither: 'These apps and these sites', matchBoth: 'These sites only in these apps', onlyOn: 'only on', via: 'Send through',
@@ -128,6 +140,13 @@ const en: Strings = {
   },
   packRule: (group, name) => `${group}: ${name}`, addRules: (n) => (n === '1' ? 'Add 1 rule' : `Add ${n} rules`), rulesAdded: (n) => (n === '1' ? '1 rule added.' : `${n} rules added.`),
   needExit: 'Choose a DNS or a VPN for these lists.', siteCount: (n) => `${n} addresses`, sitesOf: (n, name) => `${name}: ${n} addresses`, chooseAll: 'Select all', chooseNone: 'Clear all',
+  groupNet: 'Internet and DNS', groupVpn: 'VPN', groupV2ray: 'V2Ray', searchExits: 'Search exits…',
+  exitFilter: { all: 'All', on: 'On', net: 'Internet and DNS', vpn: 'VPN', v2ray: 'V2Ray' },
+  ruleCount: (n) => (n === '1' ? '1 rule' : `${n} rules`), serverGone: 'No longer in the subscription', noAnswer: 'No answer', testAll: 'Test all', testingAll: 'Testing…', showAll: (n) => `Show all ${n} servers`, showFew: 'Show fewer',
+  subscription: 'Subscription', oneServer: 'One server', subLink: 'Subscription address', newSubLink: 'New subscription address', addSub: 'Add subscription', editSub: 'Edit subscription', removeSub: 'Delete subscription', updateSub: 'Update',
+  removeSubText: (n) => (n === '1' ? 'Its server is deleted too.' : `Its ${n} servers are deleted too.`), updatedAt: (when) => `Updated ${when}`, subFailed: (why) => `Not updated. ${why}`,
+  usedOf: (used, total) => `${used} of ${total}`, usedSize: (used) => `${used} used`, until: (day) => `Until ${day}`, ended: (day) => `Ended ${day}`,
+  subReady: (name, n) => `“${name}” was added with ${n === '1' ? '1 server' : `${n} servers`}. Turn on the one you want.`, subUpdated: (n) => `Subscription updated: ${n === '1' ? '1 server' : `${n} servers`}.`, subAdded: (n) => `${n} new.`,
   addToRule: 'Add to rule', newRule: 'New rule…', newRuleIn: (app) => `New rule, only in ${app}…`, newRuleVia: 'New rule with this exit…',
   editRuleOf: (name) => `Edit rule “${name}”…`, wholeSite: (x) => `All of ${x}`, onlySite: (x) => `Only ${x}`,
   copyAddress: 'Copy address', copied: 'Address copied.', seeTraffic: 'Show traffic', inFinder: 'Show in Finder', makeDefault: 'Make default exit',
@@ -137,7 +156,9 @@ const en: Strings = {
   ruleDeleted: (x) => `“${x}” was deleted.`, testing: (x) => `Testing ${x}…`, answered: (x, time) => `${x} responded in ${time}.`,
   look: 'Look and language', language: 'Language', theme: 'Theme', system: 'System', light: 'Light', dark: 'Dark',
   startup: 'Startup', loginItem: 'Open when you log in to macOS',
-  service: 'Background service', serviceOK: 'Installed and running', removeService: 'Remove service', version: 'Version',
+  service: 'Background service', serviceOK: 'Installed and running', removeService: 'Remove service',
+  version: 'Masir version', thisVersion: (v) => `Version ${v}`, newVersion: (v) => `Version ${v} is ready`, aNewVersion: 'New version', lastCheck: (when) => `Last check: ${when}`,
+  checkVersion: 'Check for a new version', updateApp: 'Update', updateSteps: 'After the download, Masir reopens and then updates its service.', downloading: (part) => `Downloading… ${part}`, restarting: 'Reopening…',
   removeServiceTitle: 'Remove the service?', removeServiceText: 'All exits disconnect. Your exits and rules stay.',
   welcome: 'Welcome to Masir', welcomeText: 'Masir installs a background service to route your apps. macOS asks for the administrator password once.',
   install: 'Install service', installing: 'Installing…', updateService: 'Update service', updateText: 'This version of Masir needs its new service. macOS asks for the administrator password.',
@@ -147,19 +168,20 @@ const en: Strings = {
   certOwner: 'Owner', certExpires: 'Valid until', certFingerprint: 'SHA-256 fingerprint', trust: 'Trust this server', details: 'Details',
   loading: 'Loading…',
   errors: {
-    name_required: 'Enter a name.', interface_required: 'Choose a network card.', link_required: 'Enter a link.', file_required: 'Choose an .ovpn file.',
+    name_required: 'Enter a name.', interface_required: 'Choose a network card.', link_required: 'Enter a link.', file_required: 'Choose an .ovpn file.', wg_required: 'Choose a .conf file or paste its text.', wg_invalid: 'This WireGuard config is not valid.', wg_amnezia: 'This config is for AmneziaWG, which is not supported.',
     server_required: 'Enter the server address.', server_invalid: 'The server address is not valid.', dns_invalid: 'Enter an IP address or an https address.',
     link_invalid: 'This link is not supported.', link_network: 'The transport of this link is not supported.', link_unsafe: 'This config has an option that is not allowed.',
     download: 'The server list did not download.', ovpn_invalid: 'This .ovpn file is not valid.', ovpn_no_server: 'This file has no server address.', ovpn_tap: 'TAP mode is not supported.',
     ovpn_file_missing: 'This file needs another file. Use “Choose .ovpn file” and pick it next to its other files.', ovpn_pkcs12: 'PKCS#12 files are not supported.',
+    sub_url: 'The subscription address must start with https://.', sub_empty: 'No servers were found at this address.', sub_refused: 'The provider did not accept this subscription. Check the link and its end date.', sub_devices: 'This subscription has its maximum number of devices. Remove one at your provider.', sub_exists: 'You already added this subscription.', sub_used: 'A rule uses a server of this subscription. Change that rule first.', sub_missing: 'This subscription does not exist any more.',
     lists_download: 'The new list did not download. Try again later.', site_invalid: 'This site or IP address is not valid.', rule_empty: 'Choose at least one app or site.', exit_missing: 'Choose an exit.',
     exit_used: 'A rule uses this exit. Change that rule first.', exit_default: 'This is the default exit. Change the default first.', exit_off: 'This exit is off.',
     signin_port: 'Another VPN app, such as FortiClient, uses the sign-in port. Close it.', signin_closed: 'The sign-in did not finish.', url_invalid: 'The sign-in page is not secure.',
-    install_failed: 'The installation failed.', service_blocked: 'macOS blocked the service.', login_item: 'macOS did not accept this change.', engine: 'Masir could not start.', unknown: 'That did not work.', service: 'The service did not respond.',
+    install_failed: 'The installation failed.', update_check: 'Masir could not look for a new version. Check the connection to GitHub.', update_download: 'The new version did not download. Try again.', update_place: 'Masir cannot be updated in this folder. Move it to Applications and open it again.', update_install: 'The new version was not installed. Masir is still the version before.', service_blocked: 'macOS blocked the service.', login_item: 'macOS did not accept this change.', engine: 'Masir could not start.', unknown: 'That did not work.', service: 'The service did not respond.',
   },
   live: {
     cert: 'The server certificate is not verified.', time: 'The server did not respond.', auth: 'The user name, password or code was not accepted.', name: 'The server address was not found.', refused: 'The server refused the connection.',
-    other: 'The connection failed.', off: 'The exit of this rule is off.', network: 'There is no internet connection.',
+    other: 'The connection failed.', off: 'The exit of this rule is off.', network: 'There is no internet connection.', signin: 'The sign-in was not completed. Try again.',
   },
   bits: ['bps', 'Kbps', 'Mbps', 'Gbps'], bytes: ['B', 'KB', 'MB', 'GB', 'TB'],
 }
@@ -180,6 +202,14 @@ const whole = new Intl.NumberFormat(locale, { maximumFractionDigits: 0 })
 const tenth = new Intl.NumberFormat(locale, { maximumFractionDigits: 1 })
 export const num = (n: number) => whole.format(n)
 export const percent = (n: number) => new Intl.NumberFormat(locale, { style: 'percent' }).format(n)
+const relative = new Intl.RelativeTimeFormat(locale, { numeric: 'auto' })
+/** How long ago, in the largest unit that fits. */
+export function ago(value: string): string {
+  const minutes = Math.round((new Date(value).getTime() - Date.now()) / 60_000)
+  if (minutes > -60) return relative.format(minutes, 'minute')
+  if (minutes > -60 * 24) return relative.format(Math.round(minutes / 60), 'hour')
+  return relative.format(Math.round(minutes / 1440), 'day')
+}
 export const date = (value: string) => new Intl.DateTimeFormat(locale, { dateStyle: 'medium' }).format(new Date(value))
 
 function scale(value: number, step: number, units: string[], from: number): [string, string] {
@@ -205,6 +235,7 @@ export function liveError(message: string): string {
   if (/no such host|nxdomain|name error|empty result/.test(m)) return t.live.name
   if (/unreachable|no route to host|network is down|no available network/.test(m)) return t.live.network
   if (/refused|reset by peer/.test(m)) return t.live.refused
+  if (m.includes('login was not completed')) return t.live.signin
   if (/authentication|credential|password|permission denied|login|auth_failed|auth-failed/.test(m)) return t.live.auth
   if (/timeout|timed out|deadline/.test(m)) return t.live.time
   return t.live.other

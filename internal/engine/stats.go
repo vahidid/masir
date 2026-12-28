@@ -2,6 +2,7 @@ package engine
 
 import (
 	"encoding/json"
+	"errors"
 	"io"
 	"net"
 	"net/netip"
@@ -124,7 +125,7 @@ func (s *stats) close(f *flow, err error) {
 	defer s.mu.Unlock()
 	if f.closed.IsZero() {
 		f.closed = time.Now()
-		if err != nil {
+		if err != nil && !errors.Is(err, errHTTP3) { // the browser takes HTTP/2: nothing went wrong
 			f.info.Error = err.Error()
 		}
 	}

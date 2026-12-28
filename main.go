@@ -33,6 +33,7 @@ func main() {
 	}
 
 	var masir *application.App
+	var updates *app.Updates
 	var window *application.WebviewWindow
 	show := func() {
 		window.Show()
@@ -44,16 +45,17 @@ func main() {
 			if app {
 				dialog.SetDirectory("/Applications").ShowHiddenFiles(true)
 			} else {
-				dialog.AddFilter("OpenVPN", "*.ovpn;*.conf")
+				dialog.AddFilter("OpenVPN, WireGuard", "*.ovpn;*.conf")
 			}
 			return dialog.PromptForSingleSelection()
 		}
 	}
 	backend := app.Handler(socket, app.Host{
 		PickFile: pick(false), PickApp: pick(true),
-		Show: show,
-		Quit: func() { masir.Quit() },
-		Copy: func(text string) bool { return masir.Clipboard.SetText(text) },
+		Show:    show,
+		Quit:    func() { masir.Quit() },
+		Copy:    func(text string) bool { return masir.Clipboard.SetText(text) },
+		Updates: func() *app.Updates { return updates },
 	})
 
 	masir = application.New(application.Options{
@@ -77,6 +79,10 @@ func main() {
 			OnSecondInstanceLaunch: func(application.SecondInstanceData) { show() },
 		},
 	})
+	if updates, err = app.NewUpdates(masir.Updater, ""); err != nil {
+		log.Fatal(err)
+	}
+	go updates.KeepChecking()
 	masir.Menu.SetApplicationMenu(application.DefaultApplicationMenu())
 
 	window = masir.Window.NewWithOptions(application.WebviewWindowOptions{

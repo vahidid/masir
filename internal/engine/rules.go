@@ -110,24 +110,31 @@ func (m *matcher) namesSite(domain string) bool {
 }
 
 // match returns the rule and the exit for one connection. The first matching
-// rule wins. A network that a VPN announced goes through that VPN unless the
-// matching rule names the site itself.
+// rule wins, with one exception: a complete ending such as .ir gives way to a
+// later rule that names the site. A network that a VPN announced goes through
+// that VPN unless the matching rule names the site itself.
 func (m *matcher) match(domain string, addr netip.Addr, who owner, internal func(string, netip.Addr) string) (rule, exit string) {
 	domain = normalName(domain)
 	addr = addr.Unmap()
 	rule, exit = "", m.defaultExit
+	ending := false
 	for i := range m.rules {
 		r := &m.rules[i]
 		app, site := r.matchApp(who), r.matchSite(domain, addr)
 		if r.both && len(r.apps) > 0 && r.hasSites() {
 			app, site = app && site, app && site
 		}
-		if app || site {
-			if site && !r.whole(domain) {
-				return r.id, r.exit
+		switch {
+		case site && !r.whole(domain):
+			return r.id, r.exit
+		case ending: // only a rule that names the site counts now
+		case site:
+			rule, exit, ending = r.id, r.exit, true
+		case app:
+			if vpn := internal(domain, addr); vpn != "" {
+				return ruleInternal, vpn
 			}
-			rule, exit = r.id, r.exit
-			break
+			return r.id, r.exit
 		}
 	}
 	if vpn := internal(domain, addr); vpn != "" {

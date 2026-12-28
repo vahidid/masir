@@ -1,6 +1,6 @@
-import { useEffect, useState } from 'react'
-import { call, type ApiError, type Masir } from './api'
-import { date, lang, setLang, t } from './i18n'
+import { useEffect, useMemo, useState } from 'react'
+import { ApiError, call, type Masir, type useUpdate } from './api'
+import { ago, date, lang, percent, setLang, t } from './i18n'
 import { Badge, ErrorText, Modal, Segmented, Switch } from './ui'
 
 export type Theme = 'system' | 'light' | 'dark'
@@ -13,11 +13,13 @@ export function applyTheme() {
 system.addEventListener('change', applyTheme)
 addEventListener('storage', applyTheme)
 
-export function SettingsPage({ masir }: { masir: Masir }) {
+export function SettingsPage({ masir, update: app }: { masir: Masir; update: ReturnType<typeof useUpdate> }) {
   const [look, setLook] = useState(theme)
   const [login, setLogin] = useState<boolean>()
   const [removing, setRemoving] = useState(false)
   const [error, setError] = useState<ApiError>()
+  const { code, message = '' } = app.error ?? {}
+  const failed = useMemo(() => (code ? new ApiError(code, message) : undefined), [code, message])
   const [updating, setUpdating] = useState<'busy' | 'done'>()
   useEffect(() => { call<boolean>('GET', '/app/login-item').then(setLogin, () => {}) }, [])
   const update = () => {
@@ -27,6 +29,18 @@ export function SettingsPage({ masir }: { masir: Masir }) {
   }
   return (
     <div className="page-body settings-page">
+      <section>
+        <h2 className="settings-group-title">{t.version}</h2>
+        <div className="settings-group">
+          <div className="settings-row">
+            <span><span className="settings-name">{app.version ? t.newVersion(app.version) : t.thisVersion(masir.info?.version ?? '')}</span><span className="settings-hint">{app.version ? t.updateSteps : app.checked && t.lastCheck(ago(app.checked))}</span></span>
+            {app.version
+              ? <button className="btn btn-primary btn-sm" type="button" disabled={app.busy} onClick={() => { setError(undefined); app.install() }}>{app.step === 'downloading' ? t.downloading(percent(app.part ?? 0)) : app.step === 'restarting' ? t.restarting : t.updateApp}</button>
+              : <button className="btn btn-secondary btn-sm" type="button" disabled={app.busy} onClick={() => { setError(undefined); app.check().catch(setError) }}>{app.busy ? t.checking : t.checkVersion}</button>}
+          </div>
+        </div>
+        <ErrorText error={failed} />
+      </section>
       <section>
         <h2 className="settings-group-title">{t.look}</h2>
         <div className="settings-group">
@@ -53,7 +67,6 @@ export function SettingsPage({ masir }: { masir: Masir }) {
         <h2 className="settings-group-title">{t.service}</h2>
         <div className="settings-group">
           <div className="settings-row"><Badge status="connected" text={t.serviceOK} /><button className="btn btn-danger-ghost btn-sm" type="button" onClick={() => setRemoving(true)}>{t.removeService}</button></div>
-          <div className="settings-row"><span className="settings-name">{t.version}</span><span className="settings-meta ltr">{masir.info?.version}</span></div>
         </div>
       </section>
       <ErrorText error={error} />

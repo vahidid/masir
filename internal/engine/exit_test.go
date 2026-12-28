@@ -9,6 +9,7 @@ import (
 	"crypto/x509/pkix"
 	"encoding/json"
 	"encoding/pem"
+	"errors"
 	"fmt"
 	"io"
 	"math/big"
@@ -18,6 +19,7 @@ import (
 	"net/netip"
 	"net/url"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -135,7 +137,7 @@ func TestOpenVPN(t *testing.T) {
 	defer server.Close()
 
 	config := fmt.Sprintf("client\ndev tun\nproto tcp\nremote 127.0.0.1 %d\nauth-user-pass\nremote-cert-tls server\n<ca>\n%s</ca>\n<cert>\n%s</cert>\n<key>\n%s</key>\n", port, ca.pem, clientCert, clientKey)
-	exit, err := startExit(model.Exit{ID: "vpn", Kind: model.KindOpenVPN, Config: config, Username: "me", Password: "secret"})
+	exit, err := startExit(model.Exit{ID: "vpn", Kind: model.KindOpenVPN, Config: config, Username: "me", Password: "secret"}, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -152,7 +154,7 @@ func TestOpenVPN(t *testing.T) {
 		t.Error("the internal network of the VPN is not detected")
 	}
 
-	wrong, err := startExit(model.Exit{ID: "vpn", Kind: model.KindOpenVPN, Config: config, Username: "me", Password: "wrong"})
+	wrong, err := startExit(model.Exit{ID: "vpn", Kind: model.KindOpenVPN, Config: config, Username: "me", Password: "wrong"}, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -168,7 +170,7 @@ func TestOpenVPN(t *testing.T) {
 // TestXray sends traffic through a real Xray server, also over XHTTP.
 func TestXray(t *testing.T) {
 	web := hello(t)
-	base, err := startSing(model.Exit{ID: model.ExitDirect, Kind: model.KindDirect})
+	base, err := startSing(model.Exit{ID: model.ExitDirect, Kind: model.KindDirect}, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -207,6 +209,15 @@ func TestXray(t *testing.T) {
 			if got := fetch(t, exit, web.URL); got != "hello" {
 				t.Errorf("got %q", got)
 			}
+			// The browser must hear at once that HTTP/3 does not work here.
+			if _, _, err := exit.ListenPacket(t.Context(), M.ParseSocksaddr("video.example:443")); !errors.Is(err, syscall.ECONNREFUSED) {
+				t.Errorf("HTTP/3: %v", err)
+			}
+			if conn, _, err := exit.ListenPacket(t.Context(), M.ParseSocksaddr("127.0.0.1:53")); err != nil {
+				t.Errorf("other UDP: %v", err)
+			} else {
+				conn.Close()
+			}
 		})
 	}
 }
@@ -234,7 +245,7 @@ func TestFortinetCode(t *testing.T) {
 	defer server.Close()
 
 	config := model.Exit{ID: "f", Kind: model.KindFortinet, Server: server.URL, Username: "me", Password: "secret"}
-	untrusted, err := startExit(config)
+	untrusted, err := startExit(config, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -248,7 +259,7 @@ func TestFortinetCode(t *testing.T) {
 	}
 
 	config.TrustedPin = certificate.Pin
-	exit, err := startExit(config)
+	exit, err := startExit(config, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -271,7 +282,7 @@ func TestFortinetCode(t *testing.T) {
 }
 
 func (e *singExit) direct(t *testing.T) runningExit {
-	exit, err := startSing(model.Exit{ID: model.ExitDirect, Kind: model.KindDirect})
+	exit, err := startSing(model.Exit{ID: model.ExitDirect, Kind: model.KindDirect}, "")
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -1,12 +1,18 @@
 import { useEffect, useRef, useState } from 'react'
-import { call, type ApiError, type Exit, type FoundLink, type Kind, type Masir, type OVPN } from './api'
+import { call, type ApiError, type Exit, type FoundLink, type Kind, type Masir, type VPNFile } from './api'
 import { num, t } from './i18n'
 import { ErrorText, Field, Icon, Modal, Switch, exitStyle } from './ui'
 
 export const kindName: Record<Kind, string> = {
-  direct: t.kindDirect, interface: t.kindInterface, v2ray: t.kindV2ray, openvpn: t.kindOpenvpn, fortinet: t.kindFortinet, openconnect: t.kindOpenconnect,
+  direct: t.kindDirect, interface: t.kindInterface, v2ray: t.kindV2ray, openvpn: t.kindOpenvpn, fortinet: t.kindFortinet, openconnect: t.kindOpenconnect, wireguard: t.kindWireguard, netbird: t.kindNetbird,
 }
-const kinds: [Kind, string][] = [['v2ray', 'link'], ['openvpn', 'file'], ['fortinet', 'server'], ['openconnect', 'server'], ['direct', 'dns'], ['interface', 'cable']]
+type Choice = Kind | 'sub'
+const choices: [string, [Choice, string][]][] = [
+  [t.groupV2ray, [['sub', 'list'], ['v2ray', 'link']]],
+  [t.groupVpn, [['fortinet', 'server'], ['openconnect', 'server'], ['openvpn', 'file'], ['wireguard', 'file'], ['netbird', 'server']]],
+  [t.groupNet, [['direct', 'dns'], ['interface', 'cable']]],
+]
+const isAddress = (text = '') => /^https?:\/\/\S+$/.test(text.trim())
 const protocols: [string, string][] = [['anyconnect', 'Cisco AnyConnect / ocserv'], ['gp', 'Palo Alto GlobalProtect'], ['pulse', 'Ivanti / Pulse Secure'], ['f5', 'F5 BIG-IP'], ['nc', 'Juniper Network Connect']]
 
 /** The first colour that no exit uses yet. */
@@ -15,7 +21,7 @@ function freeColor(masir: Masir) {
   return [2, 4, 5, 3, 6, 7, 8, 1].find((c) => !used.has(c)) ?? 2
 }
 
-export function ExitForm({ exit, masir, onClose }: { exit?: Exit; masir: Masir; onClose: () => void }) {
+export function ExitForm({ exit, masir, onDone, onClose }: { exit?: Exit; masir: Masir; onDone: (text: string) => void; onClose: () => void }) {
   const [draft, setDraft] = useState<Exit>(() => exit ?? { id: '', name: '', color: freeColor(masir), kind: 'v2ray', on: true, autoInternal: true })
   const [named, setNamed] = useState(!!exit)
   const [found, setFound] = useState<FoundLink[]>([])
@@ -26,13 +32,18 @@ export function ExitForm({ exit, masir, onClose }: { exit?: Exit; masir: Masir; 
   const [error, setError] = useState<ApiError>()
   const [busy, setBusy] = useState(false)
   const reading = useRef(0)
+  const [isSub, setIsSub] = useState(!exit) // a subscription, not the link of one server
+  const choice: Choice = draft.kind === 'v2ray' && isSub ? 'sub' : draft.kind
 
   const set = (change: Partial<Exit>) => { setError(undefined); setDraft((old) => ({ ...old, ...change })) }
   const suggest = (name: string) => { if (!named && name) setDraft((old) => ({ ...old, name })) }
-  const isVPN = draft.kind === 'openvpn' || draft.kind === 'fortinet' || draft.kind === 'openconnect'
+  const isVPN = !['direct', 'interface', 'v2ray'].includes(draft.kind)
 
   useEffect(() => {
     if (draft.kind === 'interface' && !cards) call<{ name: string; device: string }[]>('GET', '/app/cards').then(setCards, () => setCards([]))
+    if (draft.kind === 'netbird' && !exit && !draft.server) { // most people here have the NetBird app
+      call<string>('GET', '/app/netbird').then((server) => server && setDraft((old) => (old.server ? old : { ...old, server })), () => {})
+    }
   }, [draft.kind])
 
   useEffect(() => { // read the link while the user pastes it
@@ -54,12 +65,12 @@ export function ExitForm({ exit, masir, onClose }: { exit?: Exit; masir: Masir; 
     return () => clearTimeout(timer)
   }, [draft.link, draft.kind])
 
-  const useFile = (result: OVPN) => {
-    set({ config: result.config, username: result.username || draft.username })
+  const useFile = (result: VPNFile) => {
+    set({ kind: result.kind, config: result.config, username: result.username || draft.username })
     setFile({ name: result.name, needPassword: result.needPassword })
     suggest(result.name.replace(/\.(ovpn|conf)$/i, ''))
   }
-  const pick = () => call<OVPN | null>('POST', '/app/ovpn').then((r) => r && useFile(r), setError)
+  const pick = () => call<VPNFile | null>('POST', '/app/config').then((r) => r && useFile(r), setError)
   const drop = async (e: React.DragEvent) => {
     e.preventDefault()
     setDragging(false)
@@ -67,15 +78,26 @@ export function ExitForm({ exit, masir, onClose }: { exit?: Exit; masir: Masir; 
     if (!dropped) return
     try {
       const config = await dropped.text()
-      useFile({ name: dropped.name, config, ...(await call<Omit<OVPN, 'name' | 'config'>>('POST', '/api/import/ovpn', config)) })
+      useFile({ name: dropped.name, config, ...(await call<Omit<VPNFile, 'name' | 'config'>>('POST', '/api/import/config', config)) })
     } catch (e) { setError(e as ApiError) }
+  }
+
+  const choose = (next: Choice) => {
+    setIsSub(next === 'sub')
+    setFile(undefined)
+    set({ kind: next === 'sub' ? 'v2ray' : next, server: undefined, config: undefined, password: undefined, ...(named ? {} : { name: next === 'netbird' ? 'NetBird' : '' }) })
   }
 
   const submit = async () => {
     setBusy(true)
     try {
       if (exit) await masir.change('PUT', `/api/exits/${exit.id}`, draft)
-      else if (draft.kind === 'v2ray' && found.length > 0) {
+      else if (choice === 'sub') {
+        const before = masir.state!.subs.length
+        const next = await masir.change('POST', '/api/subs', { url: draft.link?.trim() ?? '', name: named ? draft.name : '' })
+        const sub = next.subs[before]
+        if (sub) onDone(t.subReady(sub.name, num(next.exits.filter((e) => e.sub === sub.id).length)))
+      } else if (draft.kind === 'v2ray' && found.length > 0) {
         const chosen = found.filter((_, i) => picked.has(i))
         const start = draft.color
         await masir.change('POST', '/api/exits', chosen.map((link, i) => ({
@@ -100,27 +122,34 @@ export function ExitForm({ exit, masir, onClose }: { exit?: Exit; masir: Masir; 
 
   return (
     <Modal title={exit ? t.editExit : t.addExit} sub={exit && kindName[exit.kind]} onClose={onClose} onSubmit={submit}
-      foot={<><button className="btn btn-primary" disabled={busy || (found.length > 1 && picked.size === 0)}>{exit ? t.save : found.length > 1 ? `${t.add} (${num(picked.size)})` : t.add}</button><button className="btn btn-secondary" type="button" onClick={onClose}>{t.cancel}</button></>}>
+      foot={<><button className="btn btn-primary" disabled={busy || (choice !== 'sub' && found.length > 1 && picked.size === 0)}>{exit ? t.save : choice === 'sub' ? (busy ? t.checking : t.addSub) : found.length > 1 ? `${t.add} (${num(picked.size)})` : t.add}</button><button className="btn btn-secondary" type="button" onClick={onClose}>{t.cancel}</button></>}>
       {!exit && (
-        <div className="type-grid">
-          {kinds.map(([kind, icon]) => (
-            <button key={kind} type="button" className={`type-tile${kind === draft.kind ? ' is-selected' : ''}`} aria-pressed={kind === draft.kind} onClick={() => set(named ? { kind } : { kind, name: '' })}><Icon name={icon} /><span>{kindName[kind]}</span></button>
+        <div className="type-groups">
+          {choices.map(([title, list]) => (
+            <div key={title} className="type-group" role="group" aria-label={title}>
+              <span className="field-label">{title}</span>
+              {list.map(([kind, icon]) => (
+                <button key={kind} type="button" className={`type-tile${kind === choice ? ' is-selected' : ''}`} aria-pressed={kind === choice}
+                  onClick={() => kind !== choice && choose(kind)}><Icon name={icon} small /><span>{kind === 'sub' ? t.subscription : kind === 'v2ray' ? t.oneServer : kindName[kind]}</span></button>
+              ))}
+            </div>
           ))}
         </div>
       )}
 
-      {draft.kind === 'v2ray' && (
-        <Field id="exit-link" label={t.link}>
-          <textarea className="textarea ltr" id="exit-link" value={draft.link ?? ''} placeholder={exit ? t.passwordSaved : 'vless://  vmess://  trojan://  ss://  https://'} spellCheck={false} onChange={(e) => set({ link: e.target.value })} />
+      {draft.kind === 'v2ray' && !exit?.sub && (
+        <Field id="exit-link" label={choice === 'sub' ? t.subLink : t.link}>
+          <textarea className="textarea ltr" id="exit-link" value={draft.link ?? ''} placeholder={exit ? t.passwordSaved : choice === 'sub' ? 'https://' : 'vless://  vmess://  trojan://  ss://'} spellCheck={false}
+            onChange={(e) => { if (!exit && e.target.value.trim()) setIsSub(isAddress(e.target.value)); set({ link: e.target.value }) }} />
         </Field>
       )}
-      {!exit && found.length > 1 && (
+      {!exit && found.length > (choice === 'sub' ? 0 : 1) && (
         <div className="field">
           <span className="field-label">{t.links(num(found.length))}</span>
           <div className="link-list">
             {found.map((link, i) => (
               <label key={i} className="link-item">
-                <input type="checkbox" checked={picked.has(i)} onChange={() => setPicked((old) => { const next = new Set(old); if (!next.delete(i)) next.add(i); return next })} />
+                {choice !== 'sub' && <input type="checkbox" checked={picked.has(i)} onChange={() => setPicked((old) => { const next = new Set(old); if (!next.delete(i)) next.add(i); return next })} />}
                 <span className="cut" dir="auto">{link.name}</span><span className="exit-type ltr">{link.protocol} · {link.network}</span>
               </label>
             ))}
@@ -128,12 +157,23 @@ export function ExitForm({ exit, masir, onClose }: { exit?: Exit; masir: Masir; 
         </div>
       )}
 
-      {draft.kind === 'openvpn' && (
+      {(draft.kind === 'openvpn' || draft.kind === 'wireguard') && (
         <button type="button" className={`dropzone${file || exit ? ' has-file' : ''}${dragging ? ' is-over' : ''}`} onClick={pick} onDragOver={(e) => { e.preventDefault(); setDragging(true) }} onDragLeave={() => setDragging(false)} onDrop={drop}>
           <Icon name="file" />
-          <strong><bdi>{file?.name ?? (exit ? t.fileSaved : t.pickFile)}</bdi></strong>
+          <strong><bdi>{file?.name ?? (exit ? t.fileSaved : t.pickFile(draft.kind === 'openvpn' ? '.ovpn' : '.conf'))}</bdi></strong>
           <span>{file || exit ? t.changeFile : t.dropFile}</span>
         </button>
+      )}
+      {draft.kind === 'wireguard' && !file && (
+        <Field id="exit-config" label={t.pasteConfig}>
+          <textarea className="textarea ltr" id="exit-config" value={draft.config ?? ''} placeholder={exit ? t.passwordSaved : '[Interface]'} autoCapitalize="off" spellCheck={false} onChange={(e) => set({ config: e.target.value })} />
+        </Field>
+      )}
+      {draft.kind === 'netbird' && (
+        <>
+          {text('server', t.netbirdServer, true, 'https://api.netbird.io')}
+          <div>{secret('password', t.setupKey, true)}<p className="quiet">{t.setupKeyHint}</p></div>
+        </>
       )}
       {draft.kind === 'openconnect' && (
         <Field id="exit-protocol" label={t.protocol}>
@@ -156,15 +196,15 @@ export function ExitForm({ exit, masir, onClose }: { exit?: Exit; masir: Masir; 
         )
       )}
 
-      {!(found.length > 1) && (
+      {(choice === 'sub' || !(found.length > 1)) && (
         <div className="form-row">
-          <Field id="exit-name" label={t.name}><input className="input" id="exit-name" value={draft.name} onChange={(e) => { setNamed(true); set({ name: e.target.value }) }} /></Field>
-          <div className="field">
+          <Field id="exit-name" label={t.name} optional={choice === 'sub'}><input className="input" id="exit-name" value={choice === 'sub' && !named ? '' : draft.name} onChange={(e) => { setNamed(true); set({ name: e.target.value }) }} /></Field>
+          {choice !== 'sub' && <div className="field">
             <span className="field-label">{t.color}</span>
             <div className="color-row">
               {[1, 2, 3, 4, 5, 6, 7, 8].map((c) => <button key={c} type="button" className={`color-swatch-btn${c === draft.color ? ' is-selected' : ''}`} style={exitStyle(c)} aria-pressed={c === draft.color} aria-label={t.colorN(num(c))} onClick={() => set({ color: c })} />)}
             </div>
-          </div>
+          </div>}
         </div>
       )}
 

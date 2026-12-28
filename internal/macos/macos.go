@@ -136,6 +136,32 @@ func hasAddress(device string) bool {
 	})
 }
 
+// NetBirdServer asks the installed NetBird app for the address of its server.
+func NetBirdServer(ctx context.Context) string {
+	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	for _, path := range []string{"/usr/local/bin/netbird", "/opt/homebrew/bin/netbird", "/Applications/NetBird.app/Contents/MacOS/netbird"} {
+		output, err := exec.CommandContext(ctx, path, "status", "--json").Output()
+		if err != nil {
+			continue
+		}
+		var status struct{ Management struct{ URL string } }
+		if json.Unmarshal(output, &status) == nil {
+			return status.Management.URL
+		}
+	}
+	return ""
+}
+
+// AppPath is the folder of the running app, or its program when it is not in an app.
+func AppPath() string {
+	path, _ := os.Executable()
+	if app, _, ok := strings.Cut(path, ".app/Contents/"); ok {
+		return app + ".app"
+	}
+	return path
+}
+
 func LoginItem() bool { return C.masir_login_item(-1) == 1 }
 
 func SetLoginItem(on bool) error {
@@ -248,6 +274,7 @@ const (
 	// The name must not end in ".service": macOS takes such a file for a Services
 	// bundle and kills it, whoever signed it.
 	serviceBinary = "/Library/PrivilegedHelperTools/app.masir.helper"
+	netbirdBinary = "/Library/PrivilegedHelperTools/app.masir.netbird"
 	oldBinary     = "/Library/PrivilegedHelperTools/app.masir.service"
 	servicePlist  = "/Library/LaunchDaemons/app.masir.service.plist"
 	ServiceSocket = "/var/run/masir.sock"
@@ -278,6 +305,11 @@ func installScript(source string, uid int) string {
 		"rm -f " + oldBinary,
 		"install -o root -g wheel -m 755 " + quote(source) + " " + serviceBinary + ".new",
 		"mv -f " + serviceBinary + ".new " + serviceBinary,
+		"install -o root -g wheel -m 755 " + quote(filepath.Join(filepath.Dir(source), filepath.Base(netbirdBinary))) + " " + netbirdBinary + ".new",
+		"mv -f " + netbirdBinary + ".new " + netbirdBinary,
+		// A copy of a file from the internet is quarantined like the file itself, and macOS never starts such a
+		// service. The user has already allowed the app and gives the administrator password for this.
+		"xattr -d com.apple.quarantine " + serviceBinary + " " + netbirdBinary + " 2>/dev/null || true",
 		// Gatekeeper kills a program it rejects. Without this check launchd would start it again every 10 seconds.
 		serviceBinary + " -version >/dev/null 2>&1 || { rm -f " + servicePlist + "; exit " + strconv.Itoa(exitBlocked) + "; }",
 		"printf %s " + quote(plist(uid)) + " > " + servicePlist,
@@ -291,7 +323,7 @@ func installScript(source string, uid int) string {
 func uninstallScript() string {
 	return strings.Join([]string{
 		"launchctl bootout system/" + serviceLabel + " 2>/dev/null || true",
-		"rm -f " + servicePlist + " " + serviceBinary + " " + oldBinary + " " + ServiceSocket,
+		"rm -f " + servicePlist + " " + serviceBinary + " " + netbirdBinary + " " + oldBinary + " " + ServiceSocket,
 	}, "\n")
 }
 

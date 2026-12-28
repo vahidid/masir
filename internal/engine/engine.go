@@ -11,6 +11,7 @@ import (
 	"net/netip"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -27,6 +28,7 @@ import (
 )
 
 type Options struct {
+	Folder    string // of the settings
 	UsageFile string
 	// ProxyPort replaces the system tunnel with a proxy on 127.0.0.1. It lets
 	// tests run without administrator rights and without touching the network.
@@ -46,6 +48,7 @@ type Engine struct {
 	owners  *ownerFinder
 	rules   atomic.Pointer[matcher]
 	self    string
+	helper  string
 
 	applyMu sync.Mutex
 	router  *box.Box
@@ -70,7 +73,7 @@ func New(options Options) *Engine {
 		exits: map[string]*slot{}, stop: cancel,
 	}
 	if path, err := os.Executable(); err == nil {
-		e.self = rulePath(path)
+		e.self, e.helper = rulePath(path), filepath.Join(filepath.Dir(path), NetBirdProgram)
 	}
 	e.rules.Store(&matcher{defaultExit: model.ExitDirect})
 	go e.run(ctx)
@@ -96,9 +99,9 @@ func (e *Engine) run(ctx context.Context) {
 	}
 }
 
-// sameExit compares only the settings that need a restart of the exit. A new
+// SameExit compares only the settings that need a restart of the exit. A new
 // name or colour does not.
-func sameExit(a, b model.Exit) bool {
+func SameExit(a, b model.Exit) bool {
 	return a.ID == b.ID && a.Kind == b.Kind && a.On == b.On && a.DNS == b.DNS && a.Interface == b.Interface &&
 		a.Server == b.Server && a.Protocol == b.Protocol && a.Username == b.Username && a.Group == b.Group &&
 		a.TrustedPin == b.TrustedPin && a.Password == b.Password && a.TOTP == b.TOTP && a.Link == b.Link && a.Config == b.Config
@@ -123,7 +126,7 @@ func (e *Engine) Apply(state model.State) error {
 	var stale []runningExit
 	for id, current := range e.exits {
 		next, keep := wanted[id]
-		if keep && sameExit(current.config, next) {
+		if keep && SameExit(current.config, next) {
 			current.config = next
 			delete(wanted, id)
 			continue
@@ -182,7 +185,7 @@ func (e *Engine) Apply(state model.State) error {
 }
 
 func (e *Engine) start(exit model.Exit) {
-	running, err := startExit(exit)
+	running, err := startExit(exit, e.options.Folder)
 	entry := &slot{config: exit, err: err}
 	if err == nil {
 		entry.running = running
@@ -259,6 +262,13 @@ func (e *Engine) startRouter() error {
 			"address": []string{"172.31.250.1/30", "fd6d:6173:6972::1/126"},
 		}}
 	}
+	if e.options.Folder != "" {
+		// Apps keep a temporary address longer than they may. After a restart it
+		// must still mean the same name, not the name of another site.
+		config["experimental"] = map[string]any{"cache_file": map[string]any{
+			"enabled": true, "path": filepath.Join(e.options.Folder, "addresses.db"), "store_fakeip": true,
+		}}
+	}
 	ctx := service.ContextWithDefaultRegistry(engineContext(context.Background(), e))
 	router, err := newBox(ctx, config)
 	if err != nil {
@@ -296,7 +306,7 @@ func (e *Engine) internal(domain string, addr netip.Addr) string {
 }
 
 func (e *Engine) decide(domain string, addr netip.Addr, who owner) (rule, exit string) {
-	if who.path != "" && who.path == e.self {
+	if who.path != "" && (who.path == e.self || who.path == e.helper) {
 		return "", model.ExitDirect
 	}
 	return e.rules.Load().match(domain, addr, who, e.internal)
@@ -385,6 +395,14 @@ func (e *Engine) ListenPacket(ctx context.Context, destination M.Socksaddr) (net
 	return conn, err
 }
 
+// Status returns the state of one exit.
+func (e *Engine) Status(id string) model.ExitLive {
+	if running := e.running(id); running != nil {
+		return running.Status()
+	}
+	return model.ExitLive{Status: model.StatusOff}
+}
+
 // Live returns what the interface shows.
 func (e *Engine) Live(state model.State) model.Live {
 	live := model.Live{Exits: map[string]model.ExitLive{}}
@@ -424,11 +442,20 @@ func (e *Engine) Answer(id string, answer model.ChallengeAnswer) error {
 	return running.Answer(answer)
 }
 
-// Test measures an exit. The exit must be on.
-func (e *Engine) Test(ctx context.Context, id string) (time.Duration, error) {
-	running := e.running(id)
+// Test measures an exit. A V2Ray server that is off runs only for the test;
+// a VPN would sign the user in, so it must be on.
+func (e *Engine) Test(ctx context.Context, exit model.Exit) (time.Duration, error) {
+	running := e.running(exit.ID)
 	if running == nil {
-		return 0, model.Errorf("exit_off", "this exit is off")
+		if exit.Kind != model.KindV2Ray || e.running(model.ExitDirect) == nil {
+			return 0, model.Errorf("exit_off", "this exit is off")
+		}
+		temporary, err := startExit(exit, e.options.Folder)
+		if err != nil {
+			return 0, err
+		}
+		defer temporary.Close()
+		running = temporary
 	}
 	return ping(ctx, running)
 }
@@ -452,7 +479,7 @@ func (e *Engine) Clients() []*http.Client {
 func (e *Engine) Certificate(ctx context.Context, server string) (*Certificate, error) {
 	direct := e.running(model.ExitDirect)
 	if direct == nil {
-		temporary, err := startSing(model.Exit{ID: model.ExitDirect, Kind: model.KindDirect})
+		temporary, err := startSing(model.Exit{ID: model.ExitDirect, Kind: model.KindDirect}, "")
 		if err != nil {
 			return nil, err
 		}

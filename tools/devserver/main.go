@@ -12,17 +12,33 @@ import (
 
 	"masir/internal/app"
 	"masir/internal/macos"
+
+	"github.com/wailsapp/wails/v3/pkg/updater"
 )
+
+// noWindows stands in for the window system.
+type noWindows struct{}
+
+func (noWindows) Emit(string, ...any) bool                              { return true }
+func (noWindows) OnEvent(string, func(any)) func()                      { return func() {} }
+func (noWindows) OpenWindow(updater.WindowOptions) updater.WindowHandle { return nil }
+func (noWindows) Quit()                                                 {}
 
 func main() {
 	socket := flag.String("socket", macos.ServiceSocket, "service socket")
-	ovpn := flag.String("ovpn", "", "file that the file picker returns")
+	releases := flag.String("releases", "", "address of a stand-in for the GitHub API")
+	file := flag.String("file", "", "file that the file picker returns")
 	flag.Parse()
+	updates, err := app.NewUpdates(updater.New(noWindows{}), *releases)
+	if err != nil {
+		log.Fatal(err)
+	}
 	backend := app.Handler(*socket, app.Host{
-		PickFile: func(string) (string, error) { return *ovpn, nil },
+		PickFile: func(string) (string, error) { return *file, nil },
 		PickApp:  func(string) (string, error) { return "/usr/bin/curl", nil },
 		Show:     func() {}, Quit: func() {},
-		Copy: func(string) bool { return true },
+		Copy:    func(string) bool { return true },
+		Updates: func() *app.Updates { return updates },
 	})
 	files := http.FileServerFS(os.DirFS("frontend/dist"))
 	server := &http.Server{Addr: "127.0.0.1:29880", ReadHeaderTimeout: 5 * time.Second, Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

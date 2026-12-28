@@ -6,10 +6,9 @@ import (
 	"io"
 	"log"
 	"net/http"
-	"net/url"
+	"os"
 	"path/filepath"
 	"slices"
-	"strings"
 	"sync"
 	"time"
 
@@ -26,6 +25,7 @@ type Server struct {
 	engine *engine.Engine
 
 	revision int64
+	signIns  signIns
 
 	lists        *lists.File
 	listsPath    string
@@ -41,8 +41,10 @@ func New(folder string, options engine.Options, listsFrom []string) (*Server, er
 	if err != nil {
 		return nil, err
 	}
+	options.Folder = folder
 	options.UsageFile = filepath.Join(folder, "usage.json")
-	if linkLists(&state, lists.BuiltIn()) {
+	resting := restCodes(&state)
+	if linkLists(&state, lists.BuiltIn()) || resting {
 		if err := saveState(path, state); err != nil {
 			return nil, err
 		}
@@ -52,11 +54,13 @@ func New(folder string, options engine.Options, listsFrom []string) (*Server, er
 	s := &Server{
 		state: state, path: path, engine: engine.New(options), revision: time.Now().Unix(),
 		lists: loadLists(listsPath), listsPath: listsPath, listsFrom: listsFrom, stop: stop,
+		signIns: signIns{map[string]bool{}, map[string]bool{}},
 	}
 	if err := s.engine.Apply(expand(state, s.lists)); err != nil {
 		log.Print("start: ", err)
 	}
-	go s.keepLists(ctx)
+	go s.keepUpdated(ctx)
+	go s.watchCodes(ctx)
 	return s, nil
 }
 
@@ -73,15 +77,23 @@ func (s *Server) update(change func(*model.State) error) (model.State, error) {
 	if err := change(&next); err != nil {
 		return model.State{}, err
 	}
-	if err := saveState(s.path, next); err != nil {
+	if err := s.use(next); err != nil {
 		return model.State{}, err
+	}
+	return next.Redacted(), nil
+}
+
+// use saves a new state and applies it. The caller holds the lock.
+func (s *Server) use(next model.State) error {
+	if err := saveState(s.path, next); err != nil {
+		return err
 	}
 	s.state = next
 	s.revision++
 	if err := s.engine.Apply(expand(next, s.lists)); err != nil {
-		return model.State{}, model.Errorf("engine", "%v", err)
+		return model.Errorf("engine", "%v", err)
 	}
-	return next.Redacted(), nil
+	return nil
 }
 
 func (s *Server) snapshot() (model.State, int64) {
@@ -115,6 +127,7 @@ func (s *Server) Handler() http.Handler {
 		respond(w, map[string]any{"version": model.Version, "state": state.Redacted()}, nil)
 	})
 	mux.HandleFunc("GET /api/live", func(w http.ResponseWriter, _ *http.Request) {
+		s.checkCodes() // before the interface shows a question that nobody asked for
 		state, revision := s.snapshot()
 		live := s.engine.Live(state)
 		live.Revision = revision
@@ -141,12 +154,16 @@ func (s *Server) Handler() http.Handler {
 				return model.Errorf("exit_missing", "this exit does not exist")
 			}
 			state.DefaultExit = *body.DefaultExit
-			if exit := state.Exit(state.DefaultExit); exit != nil {
+			if exit := state.Exit(state.DefaultExit); exit != nil && !exit.On {
 				exit.On = true
+				s.wants(exit.ID)
 			}
 		}
 		if body.On != nil {
 			state.On = *body.On
+			if !state.On {
+				restCodes(state) // the next start does not ask for a code
+			}
 		}
 		return nil
 	})
@@ -157,11 +174,12 @@ func (s *Server) Handler() http.Handler {
 			return err
 		}
 		for _, exit := range exits {
-			exit.ID = model.NewID()
+			exit.ID, exit.Sub, exit.SubName, exit.Gone, exit.AsksCode = model.NewID(), "", "", false, false
 			if err := checkExit(&exit); err != nil {
 				return err
 			}
 			state.Exits = append(state.Exits, exit)
+			s.wants(exit.ID)
 		}
 		return nil
 	})
@@ -176,8 +194,15 @@ func (s *Server) Handler() http.Handler {
 		}
 		exit.ID, exit.Kind = current.ID, current.Kind
 		exit.KeepSecrets(*current)
+		exit.Sub, exit.SubName, exit.Gone, exit.AsksCode = current.Sub, current.SubName, current.Gone, current.AsksCode
+		if exit.Sub != "" {
+			exit.Link = current.Link
+		}
 		if err := checkExit(&exit); err != nil {
 			return err
+		}
+		if !engine.SameExit(*current, exit) { // it connects again
+			s.wants(exit.ID)
 		}
 		*current = exit
 		return nil
@@ -190,6 +215,9 @@ func (s *Server) Handler() http.Handler {
 		exit := state.Exit(r.PathValue("id"))
 		if exit == nil || body.On == nil {
 			return model.Errorf("exit_missing", "this exit does not exist")
+		}
+		if *body.On && !exit.On {
+			s.wants(exit.ID)
 		}
 		exit.On = *body.On
 		return nil
@@ -204,9 +232,16 @@ func (s *Server) Handler() http.Handler {
 		if state.DefaultExit == id {
 			return model.Errorf("exit_default", "this is the default exit")
 		}
-		state.Exits = slices.DeleteFunc(state.Exits, func(exit model.Exit) bool { return exit.ID == id })
+		state.Exits = slices.DeleteFunc(state.Exits, func(exit model.Exit) bool {
+			if exit.ID == id && exit.Kind == model.KindNetBird {
+				_ = os.Remove(engine.NetBirdFile(filepath.Dir(s.path), id))
+			}
+			return exit.ID == id
+		})
 		return nil
 	})
+
+	s.handleSubs(mux, change)
 
 	saveRule := func(r *http.Request, state *model.State, id string) (model.Rule, error) {
 		rule, err := read[model.Rule](r)
@@ -225,7 +260,7 @@ func (s *Server) Handler() http.Handler {
 		if !state.HasExit(rule.Exit) {
 			return rule, model.Errorf("exit_missing", "choose an exit")
 		}
-		if exit := state.Exit(rule.Exit); exit != nil && rule.On {
+		if exit := state.Exit(rule.Exit); exit != nil && rule.On && !exit.AsksCode {
 			exit.On = true
 		}
 		return rule, nil
@@ -276,12 +311,22 @@ func (s *Server) Handler() http.Handler {
 		respond(w, s.listsNow(), err)
 	})
 	mux.HandleFunc("POST /api/exits/{id}/restart", func(w http.ResponseWriter, r *http.Request) {
+		s.mu.Lock()
+		s.wants(r.PathValue("id"))
 		s.engine.Restart(r.PathValue("id"))
+		s.mu.Unlock()
 		respond(w, true, nil)
 	})
 	mux.HandleFunc("POST /api/exits/{id}/answer", func(w http.ResponseWriter, r *http.Request) {
 		answer, err := read[model.ChallengeAnswer](r)
-		if err == nil {
+		if err == nil && answer.Cancel {
+			_, err = s.update(func(state *model.State) error {
+				if exit := state.Exit(r.PathValue("id")); exit != nil {
+					exit.On = false
+				}
+				return nil
+			})
+		} else if err == nil {
 			err = s.engine.Answer(r.PathValue("id"), answer)
 		}
 		respond(w, true, err)
@@ -289,7 +334,12 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/exits/{id}/test", func(w http.ResponseWriter, r *http.Request) {
 		ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
 		defer cancel()
-		latency, err := s.engine.Test(ctx, r.PathValue("id"))
+		state, _ := s.snapshot()
+		config := model.Exit{ID: r.PathValue("id")}
+		if exit := state.Exit(config.ID); exit != nil {
+			config = *exit
+		}
+		latency, err := s.engine.Test(ctx, config)
 		respond(w, map[string]int64{"latency": latency.Milliseconds()}, err)
 	})
 	mux.HandleFunc("POST /api/certificate", func(w http.ResponseWriter, r *http.Request) {
@@ -306,18 +356,18 @@ func (s *Server) Handler() http.Handler {
 		text, err := read[string](r)
 		var links []importer.Link
 		if err == nil {
-			text, err = subscription(r.Context(), text)
+			text, err = s.subscriptionText(r.Context(), text)
 		}
 		if err == nil {
 			links, err = importer.Links(text)
 		}
 		respond(w, links, err)
 	})
-	mux.HandleFunc("POST /api/import/ovpn", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("POST /api/import/config", func(w http.ResponseWriter, r *http.Request) {
 		text, err := read[string](r)
-		var info importer.OVPNInfo
+		var info importer.FileInfo
 		if err == nil {
-			info, err = importer.InspectOVPN(text)
+			info, err = importer.Inspect(text)
 		}
 		respond(w, info, err)
 	})
@@ -336,32 +386,9 @@ func checkExit(exit *model.Exit) error {
 	case model.KindOpenVPN:
 		_, err := importer.OVPNOptions(exit.Config, exit.Username, exit.Password)
 		return err
+	case model.KindWireGuard:
+		_, err := importer.ReadWireGuard(exit.Config)
+		return err
 	}
 	return nil
-}
-
-// subscription downloads a list of links. Other text passes unchanged.
-func subscription(ctx context.Context, text string) (string, error) {
-	text = strings.TrimSpace(text)
-	u, err := url.Parse(text)
-	if err != nil || u.Scheme != "https" || u.Host == "" || strings.ContainsAny(text, " \n") {
-		return text, nil
-	}
-	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
-	defer cancel()
-	request, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)
-	if err != nil {
-		return "", err
-	}
-	request.Header.Set("User-Agent", "v2rayN/7")
-	response, err := http.DefaultClient.Do(request)
-	if err != nil {
-		return "", model.Errorf("download", "the list could not be downloaded")
-	}
-	defer response.Body.Close()
-	if response.StatusCode != http.StatusOK {
-		return "", model.Errorf("download", "the list could not be downloaded (%d)", response.StatusCode)
-	}
-	body, err := io.ReadAll(io.LimitReader(response.Body, 4<<20))
-	return string(body), err
 }

@@ -107,6 +107,9 @@ func splitWords(line string) []string {
 // InlineOVPN replaces file references with their content, so the service never
 // reads a path that a config file chose. read gets a bare file name or path.
 func InlineOVPN(text string, read func(path string) ([]byte, error)) (string, error) {
+	if isWireGuard(text) { // it has everything inside
+		return text, nil
+	}
 	directives, err := parseOVPN(text)
 	if err != nil {
 		return "", err
@@ -148,18 +151,28 @@ func InlineOVPN(text string, read func(path string) ([]byte, error)) (string, er
 }
 
 // OVPNInfo is what the interface needs to know before it saves a file.
-type OVPNInfo struct {
-	Server       string `json:"server"`
-	NeedPassword bool   `json:"needPassword"`
-	Username     string `json:"username,omitempty"`
+// FileInfo is what the interface shows of a VPN file.
+type FileInfo struct {
+	Kind         model.Kind `json:"kind"`
+	Server       string     `json:"server"`
+	NeedPassword bool       `json:"needPassword"`
+	Username     string     `json:"username,omitempty"`
 }
 
-func InspectOVPN(text string) (OVPNInfo, error) {
+// Inspect reads an .ovpn file or a WireGuard .conf.
+func Inspect(text string) (FileInfo, error) {
+	if isWireGuard(text) {
+		tunnel, err := ReadWireGuard(text)
+		if err != nil {
+			return FileInfo{}, err
+		}
+		return FileInfo{Kind: model.KindWireGuard, Server: tunnel.Endpoint}, nil
+	}
 	options, err := OVPNOptions(text, "", "")
 	if err != nil {
-		return OVPNInfo{}, err
+		return FileInfo{}, err
 	}
-	info := OVPNInfo{}
+	info := FileInfo{Kind: model.KindOpenVPN}
 	servers := options["servers"].([]any)
 	info.Server = servers[0].(map[string]any)["server"].(string)
 	directives, _ := parseOVPN(text)

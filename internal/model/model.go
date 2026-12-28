@@ -15,7 +15,7 @@ import (
 )
 
 // Version must match between the app and the installed service.
-const Version = "0.1.3"
+const Version = "0.2.0"
 
 type Kind string
 
@@ -26,6 +26,8 @@ const (
 	KindOpenVPN     Kind = "openvpn"
 	KindFortinet    Kind = "fortinet"
 	KindOpenConnect Kind = "openconnect"
+	KindWireGuard   Kind = "wireguard"
+	KindNetBird     Kind = "netbird"
 )
 
 // Built-in exits. They always exist and cannot be edited or removed.
@@ -57,10 +59,20 @@ type Exit struct {
 	Group      string `json:"group,omitempty"`
 	TrustedPin string `json:"trustedPin,omitempty"`
 
-	Password string `json:"password,omitempty"`
+	// AsksCode is true for a VPN that wanted a typed code or password the last
+	// time. It never connects by itself. The service sets it.
+	AsksCode bool `json:"asksCode,omitempty"`
+
+	Password string `json:"password,omitempty"` // NetBird: the setup key
 	TOTP     string `json:"totp,omitempty"`
 	Link     string `json:"link,omitempty"`
-	Config   string `json:"config,omitempty"` // .ovpn text with all keys inline
+	Config   string `json:"config,omitempty"` // .ovpn text with all keys inline, or a WireGuard .conf
+
+	// Sub is the subscription that this server comes from. The service keeps
+	// the link and these three fields.
+	Sub     string `json:"sub,omitempty"`
+	SubName string `json:"subName,omitempty"` // the name in the subscription; the user can change Name
+	Gone    bool   `json:"gone,omitempty"`    // the subscription has this server no more
 
 	// Has tells the interface which secrets are stored. The service never
 	// sends the secrets themselves.
@@ -94,8 +106,35 @@ func (e *Exit) KeepSecrets(old Exit) {
 	e.Has = nil
 }
 
-func (e *Exit) IsVPN() bool {
-	return e.Kind == KindOpenVPN || e.Kind == KindFortinet || e.Kind == KindOpenConnect
+// Subscription is an address that gives a changing list of V2Ray servers.
+type Subscription struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+	// URL is a secret: it holds the key of the user. The interface gets Host.
+	URL     string     `json:"url,omitempty"`
+	Host    string     `json:"host,omitempty"`
+	Updated time.Time  `json:"updated"`
+	Tried   time.Time  `json:"tried"`
+	Error   string     `json:"error,omitempty"` // code of the last failure
+	Hours   int        `json:"hours,omitempty"` // time between updates that the provider asks for
+	Used    int64      `json:"used,omitempty"`  // bytes
+	Total   int64      `json:"total,omitempty"` // bytes, 0 without a limit
+	Expires *time.Time `json:"expires,omitempty"`
+}
+
+// CheckSubscriptionURL accepts only https: another form shows the key of the
+// user and the servers to everybody on the way.
+func CheckSubscriptionURL(value string) (*url.URL, error) {
+	u, err := url.Parse(strings.TrimSpace(value))
+	if err != nil || u.Scheme != "https" || u.Hostname() == "" {
+		return nil, Errorf("sub_url", "the address must start with https://")
+	}
+	return u, nil
+}
+
+// SignsIn reports whether the server of this exit can ask the user something.
+func (e *Exit) SignsIn() bool {
+	return slices.Contains([]Kind{KindOpenVPN, KindFortinet, KindOpenConnect, KindNetBird}, e.Kind)
 }
 
 func (e *Exit) Validate() error {
@@ -130,6 +169,20 @@ func (e *Exit) Validate() error {
 		}
 		if e.Kind == KindOpenConnect && !slices.Contains([]string{"", "anyconnect", "gp", "pulse", "f5", "nc"}, e.Protocol) {
 			return Errorf("protocol_invalid", "unknown protocol")
+		}
+	case KindWireGuard:
+		if e.Config == "" {
+			return Errorf("wg_required", "choose a .conf file")
+		}
+	case KindNetBird:
+		if e.Server == "" {
+			break // the cloud of NetBird
+		}
+		if !strings.Contains(e.Server, "://") {
+			e.Server = "https://" + e.Server
+		}
+		if u, err := url.Parse(e.Server); err != nil || u.Hostname() == "" || (u.Scheme != "https" && u.Scheme != "http") {
+			return Errorf("server_invalid", "server address is not valid")
 		}
 	default:
 		return Errorf("kind_invalid", "unknown exit type")
@@ -236,10 +289,11 @@ func CleanSite(value string) (string, error) {
 
 // State is everything the user configured. Only the service stores it.
 type State struct {
-	On          bool   `json:"on"`
-	Exits       []Exit `json:"exits"`
-	Rules       []Rule `json:"rules"`
-	DefaultExit string `json:"defaultExit"`
+	On          bool           `json:"on"`
+	Exits       []Exit         `json:"exits"`
+	Subs        []Subscription `json:"subs"`
+	Rules       []Rule         `json:"rules"`
+	DefaultExit string         `json:"defaultExit"`
 }
 
 func (s *State) Exit(id string) *Exit {
@@ -249,6 +303,20 @@ func (s *State) Exit(id string) *Exit {
 		}
 	}
 	return nil
+}
+
+func (s *State) Sub(id string) *Subscription {
+	for i := range s.Subs {
+		if s.Subs[i].ID == id {
+			return &s.Subs[i]
+		}
+	}
+	return nil
+}
+
+// Uses reports whether a rule or the default needs the exit.
+func (s *State) Uses(id string) bool {
+	return s.DefaultExit == id || slices.ContainsFunc(s.Rules, func(rule Rule) bool { return rule.Exit == id })
 }
 
 func (s *State) HasExit(id string) bool {
@@ -261,12 +329,22 @@ func (s State) Redacted() State {
 		exits[i] = exit.Redacted()
 	}
 	s.Exits = exits
+	subs := make([]Subscription, len(s.Subs))
+	for i, sub := range s.Subs {
+		if u, err := url.Parse(sub.URL); err == nil {
+			sub.Host = u.Hostname()
+		}
+		sub.URL = ""
+		subs[i] = sub
+	}
+	s.Subs = subs
 	return s
 }
 
 func (s State) Clone() State {
 	s.Exits = slices.Clone(s.Exits)
 	s.Rules = slices.Clone(s.Rules)
+	s.Subs = slices.Clone(s.Subs)
 	return s
 }
 

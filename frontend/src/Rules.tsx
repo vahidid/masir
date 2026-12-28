@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { blocked, call, knownExits, ruleName, zero, type ApiError, type AppRef, type Known, type Masir, type Rule, type SiteList, type Traffic } from './api'
+import { blocked, call, exitGroups, knownExits, ruleName, zero, type ApiError, type AppRef, type Known, type Masir, type Rule, type SiteList, type Traffic } from './api'
 import { lang, num, sizeText, speedText, t } from './i18n'
 import { useActions } from './Menu'
 import { StartNote } from './Packs'
@@ -9,10 +9,10 @@ const Metrics = ({ traffic }: { traffic: Traffic }) => (
   <div className="rule-metrics"><strong className="num">{speedText(traffic.up + traffic.down)}</strong><span className="num">{sizeText(traffic.todayUp + traffic.todayDown)}</span></div>
 )
 
-export function ExitSelect({ id, value, exits, label, onChange }: { id?: string; value: string; exits: Known[]; label?: string; onChange: (id: string) => void }) {
+export function ExitSelect({ id, value, exits, masir, label, onChange }: { id?: string; value: string; exits: Known[]; masir: Masir; label?: string; onChange: (id: string) => void }) {
   return (
     <select className="select" id={id} aria-label={label} value={value} onChange={(e) => onChange(e.target.value)}>
-      {exits.map((exit) => <option key={exit.id} value={exit.id}>{exit.name}</option>)}
+      {exitGroups(masir.state!, exits).filter((g) => g.exits.length > 0).map((g) => <optgroup key={g.id} label={g.name}>{g.exits.map((exit) => <option key={exit.id} value={exit.id}>{exit.name}</option>)}</optgroup>)}
       <option value="block">{blocked.name}</option>
     </select>
   )
@@ -77,7 +77,7 @@ export function RuleForm({ rule, preset, masir, onLists, onSave, onRemove, onClo
         {draft.apps.length > 0 && (draft.sites.length > 0 || lists.length > 0 || site) && <Segmented label={t.match} value={draft.both ? 'both' : 'either'} options={[['either', t.matchEither], ['both', t.matchBoth]]} onChange={(match) => set({ both: match === 'both' })} />}
       </Field>
       <div className="form-row">
-        <Field id="rule-exit" label={t.via}><ExitSelect id="rule-exit" value={draft.exit} exits={exits} onChange={(exit) => set({ exit })} /></Field>
+        <Field id="rule-exit" label={t.via}><ExitSelect id="rule-exit" value={draft.exit} exits={exits} masir={masir} onChange={(exit) => set({ exit })} /></Field>
         <Field id="rule-name" label={t.name} optional><input className="input" id="rule-name" value={draft.name ?? ''} onChange={(e) => set({ name: e.target.value })} /></Field>
       </div>
       <ErrorText error={error} />
@@ -151,7 +151,7 @@ export function Rules({ masir }: { masir: Masir }) {
         <div className="rule-row is-default">
           <span /><span /><span />
           <div className="rule-match"><span className="rule-name">{t.everythingElse}</span></div>
-          <ExitSelect value={state.defaultExit} exits={exits} label={t.defaultExit} onChange={(defaultExit) => masir.change('PATCH', '/api/state', { defaultExit })} />
+          <ExitSelect value={state.defaultExit} exits={exits} masir={masir} label={t.defaultExit} onChange={(defaultExit) => masir.change('PATCH', '/api/state', { defaultExit })} />
           <Metrics traffic={masir.live?.rules[''] ?? zero} />
           <span />
         </div>

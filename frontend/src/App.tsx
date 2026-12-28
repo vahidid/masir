@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { useActionLayer } from './actions'
-import { call, knownExits, useMasir, zero, type ApiError, type Live, type Masir } from './api'
+import { call, knownExits, useMasir, useUpdate, zero, type ApiError, type Info, type Live, type Masir } from './api'
 import { num, speedText, t } from './i18n'
 import { Exits } from './Exits'
 import { ActionsContext, type Filter } from './Menu'
@@ -15,16 +15,18 @@ const pages = ['overview', 'exits', 'rules', 'traffic'] as const
 type Page = (typeof pages)[number] | 'settings'
 
 function Welcome({ masir }: { masir: Masir }) {
-  const [busy, setBusy] = useState(false)
+  // The service is down for a few seconds while it is replaced. That is not a fault, so the text stays.
+  const [installing, setInstalling] = useState<Info['service']>()
   const [error, setError] = useState<ApiError>()
-  const kind = masir.info!.service
+  const kind = installing ?? masir.info!.service
   const [title, text, button] = kind === 'missing' ? [t.welcome, t.welcomeText, t.install] : kind === 'old' ? [t.updateService, t.updateText, t.updateService] : [t.stopped, t.stoppedText, t.reinstall]
   const install = async () => {
-    setBusy(true)
+    setInstalling(kind)
     setError(undefined)
-    try { await call('POST', '/app/service/install') } catch (e) { if ((e as ApiError).code !== 'cancelled') setError(e as ApiError) }
+    const failed = await call('POST', '/app/service/install').then(() => undefined, (e: ApiError) => e)
     await masir.refreshInfo().catch(() => {})
-    setBusy(false)
+    if (failed?.code !== 'cancelled') setError(failed)
+    setInstalling(undefined)
   }
   return (
     <main className="firstrun-shell">
@@ -32,7 +34,7 @@ function Welcome({ masir }: { masir: Masir }) {
         <img className="firstrun-image" src={kind === 'missing' ? '/welcome.png' : '/icon.png'} alt="" data-small={kind !== 'missing'} />
         <h1 className="firstrun-title">{title}</h1>
         <p className="firstrun-desc">{text}</p>
-        <div className="firstrun-actions"><button className="btn btn-primary btn-lg" type="button" disabled={busy} onClick={install}>{busy ? t.installing : button}</button></div>
+        <div className="firstrun-actions"><button className="btn btn-primary btn-lg" type="button" disabled={!!installing} onClick={install}>{installing ? t.installing : button}</button></div>
         <ErrorText error={error} />
       </div>
     </main>
@@ -53,6 +55,7 @@ function useToggle(masir: Masir) {
 
 export function App() {
   const masir = useMasir()
+  const update = useUpdate()
   const [page, setPage] = useState<Page>('overview')
   const [filter, setFilter] = useState<Filter>({})
   const [paused, setPaused] = useState<Live>()
@@ -92,6 +95,7 @@ export function App() {
         <div className="sidebar-brand"><img className="brand-image" src="/icon.png" alt="" /><span className="brand-name">{t.app}</span></div>
         <nav className="sidebar-nav" aria-label={t.app}>{pages.map(nav)}</nav>
         <div className="sidebar-footer">
+          {update.version && <button className="nav-item nav-update" type="button" onClick={() => go('settings')}><Icon name="down" /><span>{t.aNewVersion}</span></button>}
           {nav('settings')}
           <div className={`sidebar-status${masir.state.on ? '' : ' is-off'}`}><span className="sidebar-status-dot">{masir.state.on ? t.on : t.off}</span>{masir.state.on && <span className="num">{speedText(total.down)}</span>}</div>
         </div>
@@ -110,7 +114,7 @@ export function App() {
         {page === 'exits' && <Exits masir={masir} onSignIn={setAsking} />}
         {page === 'rules' && <Rules masir={masir} />}
         {page === 'traffic' && <TrafficPage masir={masir} paused={paused} filter={filter} />}
-        {page === 'settings' && <SettingsPage masir={masir} />}
+        {page === 'settings' && <SettingsPage masir={masir} update={update} />}
       </main>
       {asker && challenge && <SignIn key={challenge.id} exit={asker} challenge={challenge} onClose={() => setAsking(undefined)} />}
       {layer}

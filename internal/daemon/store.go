@@ -13,7 +13,7 @@ import (
 )
 
 func loadState(path string) (model.State, error) {
-	state := model.State{DefaultExit: model.ExitDirect, Exits: []model.Exit{}, Rules: []model.Rule{}}
+	state := model.State{DefaultExit: model.ExitDirect, Exits: []model.Exit{}, Subs: []model.Subscription{}, Rules: []model.Rule{}}
 	raw, err := os.ReadFile(path)
 	if errors.Is(err, fs.ErrNotExist) {
 		return state, nil
