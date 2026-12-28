@@ -582,25 +582,6 @@ textarea:focus-visible,
   transform: translateX(16px);
 }
 
-.switch-lg {
-  width: 60px;
-  height: 34px;
-  padding: 3px;
-}
-
-.switch-lg .switch-knob {
-  width: 28px;
-  height: 28px;
-}
-
-[dir="rtl"] .switch-lg[aria-checked="true"] .switch-knob {
-  transform: translateX(-26px);
-}
-
-[dir="ltr"] .switch-lg[aria-checked="true"] .switch-knob {
-  transform: translateX(26px);
-}
-
 .segmented {
   display: inline-flex;
   align-items: center;

@@ -8,6 +8,8 @@ const paths: Record<string, ReactNode> = {
   rules: <><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0" /><circle cx="16" cy="6" r="2" /><circle cx="10" cy="12" r="2" /><circle cx="18" cy="18" r="2" /></>,
   traffic: <polyline points="3 14 7 14 10 6 14 18 17 12 21 12" />,
   settings: <><path d="M4 8h2.5M11.5 8H20M4 16h8.5M17.5 16H20" /><circle cx="9" cy="8" r="2.5" /><circle cx="15" cy="16" r="2.5" /></>,
+  power: <path d="M12 3.5v8M7 6.600a8 8 0 1 0 10 0" />,
+  mac: <><rect x="4" y="5" width="16" height="11" rx="2" /><path d="M2 19.500h20" /></>,
   plus: <path d="M12 5v14M5 12h14" />,
   edit: <><path d="M12 20h9" /><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z" /></>,
   trash: <path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13" />,
@@ -38,9 +40,9 @@ export function Icon({ name, small }: { name: string; small?: boolean }) {
   return <svg className={`icon${small ? ' icon-sm' : ''}${name === 'chevSide' ? ' icon-disclosure' : ''}`} viewBox="0 0 24 24" aria-hidden="true">{paths[name]}</svg>
 }
 
-export function Switch({ on, label, large, disabled, onChange }: { on: boolean; label: string; large?: boolean; disabled?: boolean; onChange: (on: boolean) => void }) {
+export function Switch({ on, label, disabled, onChange }: { on: boolean; label: string; disabled?: boolean; onChange: (on: boolean) => void }) {
   return (
-    <button className={`switch${large ? ' switch-lg' : ''}`} type="button" role="switch" aria-checked={on} aria-label={label} disabled={disabled} onClick={() => onChange(!on)}>
+    <button className="switch" type="button" role="switch" aria-checked={on} aria-label={label} disabled={disabled} onClick={() => onChange(!on)}>
       <span className="switch-knob" />
     </button>
   )

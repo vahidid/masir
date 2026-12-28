@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useActionLayer } from './actions'
 import { call, knownExits, useMasir, useUpdate, zero, type ApiError, type Info, type Live, type Masir } from './api'
+import { progress } from './flow'
 import { num, speedText, t } from './i18n'
 import { Exits } from './Exits'
 import { ActionsContext, type Filter } from './Menu'
@@ -42,15 +43,39 @@ function Welcome({ masir }: { masir: Masir }) {
 }
 
 function useToggle(masir: Masir) {
-  const [busy, setBusy] = useState(false)
+  const [turning, setTurning] = useState<'on' | 'off'>()
   const [error, setError] = useState<ApiError>()
   const toggle = async (on: boolean) => {
-    setBusy(true)
+    setTurning(on ? 'on' : 'off')
     setError(undefined)
     try { await masir.change('PATCH', '/api/state', { on }) } catch (e) { setError(e as ApiError) }
-    setBusy(false)
+    setTurning(undefined)
   }
-  return { busy, error, toggle }
+  return { turning, error, toggle }
+}
+
+const startLimit = 15_000
+
+/**
+ * True from the switch-on until every exit has connected or failed. A server
+ * that never answers must not hide the traffic, so there is a limit.
+ */
+function useStarting({ state, live }: Masir, turningOn: boolean): boolean {
+  const [since, setSince] = useState(0)
+  const on = state?.on
+  const before = useRef(on)
+  const waiting = turningOn || (!live?.error && progress(state?.exits.filter((e) => e.on).map((e) => e.id) ?? [], live).waiting)
+  useEffect(() => {
+    if (turningOn || (before.current === false && on)) setSince((old) => old || Date.now())
+    else if (!on) setSince(0)
+    before.current = on
+  }, [turningOn, on])
+  useEffect(() => {
+    if (!since) return
+    const timer = setTimeout(() => setSince(0), waiting ? Math.max(0, since + startLimit - Date.now()) : 1100) // time to see the last one light up
+    return () => clearTimeout(timer)
+  }, [since, waiting])
+  return since > 0
 }
 
 export function App() {
@@ -62,6 +87,7 @@ export function App() {
   const [asking, setAsking] = useState<string>()
   const asked = useRef(new Set<string>())
   const power = useToggle(masir)
+  const starting = useStarting(masir, power.turning === 'on')
   const go = (next: string, show: Filter = {}) => { setPage(next as Page); setFilter(show) }
   const { actions, layer } = useActionLayer(masir, page, (show) => go('traffic', show), setAsking)
 
@@ -110,7 +136,7 @@ export function App() {
           </div>
         </header>
         {(power.error || masir.live?.error) && <div className="banner"><ErrorText error={power.error ?? Object.assign(new Error(t.errors.engine), { cause: masir.live?.error })} /></div>}
-        {page === 'overview' && <Overview masir={masir} go={go} busy={power.busy} onToggle={power.toggle} />}
+        {page === 'overview' && <Overview masir={masir} go={go} turning={power.turning} starting={starting} onToggle={power.toggle} />}
         {page === 'exits' && <Exits masir={masir} onSignIn={setAsking} />}
         {page === 'rules' && <Rules masir={masir} />}
         {page === 'traffic' && <TrafficPage masir={masir} paused={paused} filter={filter} />}
@@ -136,7 +162,7 @@ export function Tray() {
     <div className="popover-card">
       <div className="popover-head">
         <div className="popover-brand"><img className="brand-image" src="/icon.png" alt="" /><div><h2 className="popover-title">{t.app}</h2><span className="popover-sub num">{masir.state?.on ? t.connectedCount(num(connected)) : t.off}</span></div></div>
-        {masir.state && <Switch on={masir.state.on} disabled={power.busy} label={t.toggle} onChange={power.toggle} />}
+        {masir.state && <Switch on={masir.state.on} disabled={!!power.turning} label={t.toggle} onChange={power.toggle} />}
       </div>
       <div className="popover-speed">
         <div className="popover-speed-cell"><span className="stat-label"><Icon name="down" small />{t.down}</span><span className="popover-speed-val num">{speedText(total.down)}</span></div>
