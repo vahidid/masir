@@ -15,7 +15,7 @@ import (
 )
 
 // Version must match between the app and the installed service.
-const Version = "0.2.2"
+const Version = "0.2.3"
 
 type Kind string
 
