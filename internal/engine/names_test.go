@@ -44,7 +44,7 @@ func TestNames(t *testing.T) {
 	e.self = "" // here the app that connects is this process too
 	defer e.Close()
 	state := model.State{On: true, DefaultExit: model.ExitDirect, Rules: []model.Rule{
-		{ID: "r", On: true, Apps: []model.App{{Path: "/Applications/Video.app"}}, Sites: []string{"video.example"}, Exit: "x"},
+		{ID: "r", On: true, Apps: []model.App{{Path: "/Applications/Video.app"}}, Sites: []string{"video.example", "172.31.250.1", "fd6d:6173:6972::1"}, Exit: "x"},
 	}}
 	if err := e.Apply(state); err != nil {
 		t.Fatal(err)
@@ -85,6 +85,19 @@ func TestNames(t *testing.T) {
 		expect("www.video.example:443")
 		if _, from, err := conn.ReadFrom(make([]byte, 20)); err != nil || from.String() != address.String() {
 			t.Errorf("the answer came from %v (%v), want %s", from, err, address)
+		}
+	})
+	t.Run("the address of the tunnel", func(t *testing.T) {
+		socks, _ := proxy.FromURL(&url.URL{Scheme: "socks5", Host: "127.0.0.1:" + strconv.Itoa(port)}, proxy.Direct)
+		for _, address := range []string{"172.31.250.1:5000", "[fd6d:6173:6972::1]:5000"} {
+			if conn, err := socks.Dial("tcp", address); err == nil {
+				conn.Close()
+			}
+			select {
+			case got := <-exit.asked:
+				t.Errorf("%s went to an exit: it comes back and goes around for ever", got)
+			case <-time.After(500 * time.Millisecond):
+			}
 		}
 	})
 	t.Run("lookups", func(t *testing.T) {

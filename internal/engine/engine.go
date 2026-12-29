@@ -61,6 +61,9 @@ type Engine struct {
 	stop    context.CancelFunc
 }
 
+// tunnelAddresses are the addresses of the Mac inside the tunnel.
+var tunnelAddresses = []string{"172.31.250.1/30", "fd6d:6173:6972::1/126"}
+
 var noAddress netip.Addr
 
 var errExitOff = errors.New("this exit is off")
@@ -247,6 +250,9 @@ func (e *Engine) startRouter() error {
 			"rules": []any{
 				// The lookups of this service leave through the network card and do not come back here.
 				map[string]any{"port": 53, "action": "hijack-dns"},
+				// Local discovery answers a browser at the address of the tunnel. No exit
+				// leads there: the packet comes back as a new one and goes around for ever.
+				map[string]any{"ip_cidr": tunnelAddresses, "action": "reject", "method": "drop"},
 				map[string]any{"port": []int{80, 443}, "action": "sniff", "timeout": "200ms"},
 			},
 			"final":                   routerType,
@@ -259,7 +265,7 @@ func (e *Engine) startRouter() error {
 	} else {
 		config["inbounds"] = []any{map[string]any{
 			"type": "tun", "tag": "in", "auto_route": true,
-			"address": []string{"172.31.250.1/30", "fd6d:6173:6972::1/126"},
+			"address": tunnelAddresses,
 		}}
 	}
 	if e.options.Folder != "" {
